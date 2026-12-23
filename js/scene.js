@@ -1,1359 +1,1388 @@
+// Главная сцена таверны «Козёл» на Phaser 4.3.0.
+// Состояния: title (живой фон с дракой) -> playing <-> paused -> victory / gameover (+ restart / revive).
+
 import Phaser from 'phaser';
-import { VIEW, GROUND, PHYS, CAMERA, ZONES, ENEMY_TYPES, WEAPONS, DIFFICULTY, STYLES } from './config.js';
-import { generateWorldTextures, drawShieldBadge } from './art-world.js';
-import { generateCharacterTextures, makePortraitDataURL } from './art.js';
+import { WORLD, ZONES, STYLES, DIFFICULTY, CHARACTERS, FONT_DISPLAY } from './config.js';
+import { createRng, hashSeed } from './rng.js';
+import { generateCharacterAndWeaponTextures } from './art.js';
 import { GoatRig } from './rig.js';
 import { Fighter } from './fighter.js';
-import { PropManager } from './props.js';
+import { Prop } from './props.js';
 import { ParticlePool, FloatingTextPool, ProjectilePool, ShockwavePool, PickupManager, PuddleManager } from './fx.js';
-import { clamp, rand, randi, pick, chance, angleDiff } from './rng.js';
-import { saveRecord } from './storage.js';
-
-// Main Phaser scene: 2.5D tavern hall, wave director, combat resolution, FX and HUD glue.
 
 export class TavernScene extends Phaser.Scene {
   constructor() {
-    super('TavernScene');
-    this.ready = false;
-    this.mode = 'boot';
-    this.paused = false;
-    this.helpOpen = false;
-    this.fighters = [];
-    this.allFighters = [];
-    this.player = null;
-    this.boss = null;
-    this.props = null;
-    this.timeScale = 1;
-    this.hitstopTimer = 0;
-    this.slowmoTimer = 0;
-    this.slowmoScale = 0.3;
-    this.slowmoReal = false;
-    this.elapsed = 0;
-    this.runTime = 0;
-    this.score = 0;
-    this.kills = 0;
-    this.combo = 0;
-    this.comboTimer = 0;
-    this.maxCombo = 0;
-    this.breaks = 0;
-    this.zoneIndex = -1;
-    this.zoneState = 'idle';
-    this.spawnQueue = [];
-    this.spawnTimer = 0;
-    this.spawnIndex = 0;
-    this.clearDelay = 0;
-    this.travelTarget = null;
-    this.arena = null;
-    this.difficulty = 'normal';
-    this.styleKey = 'kuzma';
-    this.hazardTimer = 0;
-    this.bottleRain = null;
-    this.bellTimer = 0;
-    this.shakeTrauma = 0;
-    this.camOffsetX = 0;
-    this.camOffsetY = 0;
-    this.camFocusX = VIEW.width / 2;
-    this.camFocusY = 470;
-    this.propsFront = [];
-    this.endTimer = null;
-    this.zoneTitleShown = 0;
-    this._fpsAcc = 0;
-    this._fpsFrames = 0;
-    this.fps = 60;
+    super({ key: 'TavernScene' });
   }
 
   create() {
-    generateWorldTextures(this);
-    generateCharacterTextures(this);
+    const params = new URLSearchParams(window.location.search);
+    this.urlSeed = params.get('seed');
+    this.rng = createRng(this.urlSeed !== null ? hashSeed(this.urlSeed) : 1442);
+    this.fixedDt = WORLD.fixedStep;
+    this.elapsed = 0;
+    this.realElapsed = 0;
+    this.accum = 0;
 
-    this.drawScale = VIEW.width / 1280;
-    this.hall = this.add.container(0, 0);
+    this.ui = this.game.ui || null;
+    this.difficultyKey = 'normal';
+    this.difficulty = DIFFICULTY.normal;
+
+    // Графика генерируется один раз и переживает перезапуск сцены
+    generateCharacterAndWeaponTextures(this);
+
+    // Пулы (создаются один раз, переиспользуются при всех забегах)
+    this.particles = new ParticlePool(this, 300);
+    this.ftexts = new FloatingTextPool(this, 34);
+    this.projectiles = new ProjectilePool(this, 28);
+    this.shockwaves = new ShockwavePool(this, 14);
+    this.pickups = new PickupManager(this, 28);
+    this.puddles = new PuddleManager(this, 12);
+
+    // Пул меток бутылочного дождя
+    this.rainSlots = [];
+    for (let i = 0; i < 14; i++) {
+      const img = this.add.image(0, 0, 'warn-circle').setVisible(false);
+      img.setDepth(5);
+      this.rainSlots.push({ active: false, timer: 0, x: 0, y: 0, img, dmg: 12 });
+    }
+
+    this.fighters = [];
+    this.props = [];
+    this.timers = [];
+    this.player = null;
+    this.bossRef = null;
+    this.arena = null;
+    this.mode = 'title';
+    this.isAttract = true;
+    this.victoryTriggered = false;
+    this.defeatTriggered = false;
+    this.hitstopTimer = 0;
+    this.timeScale = 1;
+    this.slowMoTimer = 0;
+    this.shakeAmt = 0;
+    this.cheerTimer = 0;
+    this.toastCooldown = 0;
+    this.attractRespawnTimer = 2;
+    this.barCounterTopY = 236;
+
     this._buildTavernWorld();
+    this._buildBarriers();
+    this._buildInputState();
 
-    // Ground shadows / decals layer
-    this.decalLayer = this.add.container(0, 0);
-
-    // Entity container (depth-sorted by feet y)
-    this.entityLayer = this.add.container(0, 0);
-
-    // Foreground props drawn above fighters (bar edges, front tables)
-    this.foreLayer = this.add.container(0, 0);
-
-    // FX layers
-    this.particles = new ParticlePool(this, 560);
-    this.puddles = new PuddleManager(this, this.decalLayer);
-    this.projectiles = new ProjectilePool(this, 48);
-    this.shockwaves = new ShockwavePool(this, 24);
-    this.pickups = new PickupManager(this, 40);
-    this.floatText = new FloatingTextPool(this, 48);
-    this.fxLayer = this.add.container(0, 0);
-    this.fxLayer.add(this.particles.container);
-    this.fxLayer.add(this.projectiles.container);
-    this.fxLayer.add(this.shockwaves.container);
-    this.fxLayer.add(this.floatText.container);
-
-    // Lighting / vignette / weather overlays
-    this.vignette = this.add.image(VIEW.width / 2, VIEW.height / 2, 'vignette')
-      .setDepth(9000).setAlpha(0.55).setBlendMode(Phaser.BlendModes.MULTIPLY);
-    this.flashOverlay = this.add.rectangle(VIEW.width / 2, VIEW.height / 2, VIEW.width, VIEW.height, 0xffffff, 0)
-      .setDepth(9001);
-
-    this.props = new PropManager(this, this.entityLayer);
-
-    this.inputSys = {
-      keys: {},
-      joyX: 0, joyY: 0, joyActive: false,
-      touchHeld: {},
-      pressQueue: new Set(),
-      prevPad: {},
-      padConnected: false,
-      lastDevice: 'keyboard',
-    };
-    this._bindInput();
-
-    this._spectators = [];
-    this._fires = [];
-    this._lamps = [];
-    this._initAmbientLife();
+    this.cam = this.cameras.main;
+    this.cam.setBackgroundColor('#1a0e08');
+    this.camX = 560;
+    this.camY = 495;
+    this._onResize();
 
     this.scale.on('resize', this._onResize, this);
-    this._onResize(this.scale.gameSize);
+    this._onResizeBound = () => this._onResize();
+    window.addEventListener('resize', this._onResizeBound);
 
-    this.ready = true;
-    this.startAttract();
-    this.events.on('postupdate', () => {
-      // clear edge-triggered presses once per rendered frame (fixed steps consume via copy)
-      if (this.inputSys) this.inputSys.pressQueue.clear();
+    document.addEventListener('visibilitychange', this._visHandler = () => {
+      if (document.visibilityState === 'hidden' && this.mode === 'playing' && !this.isAttract) {
+        if (this.ui) this.ui.pauseGame(true);
+      }
     });
+    this.events.once('shutdown', () => {
+      window.removeEventListener('resize', this._onResizeBound);
+      document.removeEventListener('visibilitychange', this._visHandler);
+    });
+
+    // Стартуем в титульном аттракт-режиме
+    this._startAttract();
+
+    this._readyFrames = 0;
+    this._fpsFrames = 0;
+    this._fpsTime = 0;
+    this.fps = 60;
   }
 
-  // ---------------------------------------------------------------- setup
-
+  // ================= ПОСТРОЕНИЕ МИРА =================
   _buildTavernWorld() {
-    const W = VIEW.width;
-    const bg = this.add.container(0, 0);
-    this.hall.add(bg);
-    this.bgFar = bg;
+    const scene = this;
 
-    // Far wall with timber framing, windows and shelves
-    const wall = this.add.image(0, 0, 'wall-back').setOrigin(0, 0).setDisplaySize(W, 330);
-    bg.add(wall);
+    // 1. Дальняя стена (параллакс 0.88 по X)
+    const farS = 0.88;
+    const farMaxX = WORLD.width * farS + 1900;
+    for (let x = -700; x < farMaxX; x += 768) {
+      const t = this.add.image(x, 412, 'wall-tile').setOrigin(0, 1);
+      t.setScrollFactor(farS, 1);
+      t.setDepth(-800);
+    }
+    // Продолжение стены вверх для высоких портретных экранов
+    for (let x = -700; x < farMaxX; x += 768) {
+      const t = this.add.image(x, -106, 'wall-tile').setOrigin(0, 1);
+      t.setScrollFactor(farS, 1);
+      t.setDepth(-810);
+    }
+    // Балки перекрытия вверху
+    for (let x = -700; x < farMaxX; x += 512) {
+      const b = this.add.image(x, -102, 'beam-horizontal').setOrigin(0, 0);
+      b.setScrollFactor(farS, 1);
+      b.setDepth(-760);
+    }
 
+    // Окна с луной, лунные лучи, полки и картины (параллакс 0.9)
     this.windows = [];
-    for (const wx of [300, 640, 980]) {
-      const win = this.add.image(wx, 118, 'window').setDepth(0);
-      bg.add(win);
-      this.windows.push(win);
-    }
-
-    // Timber posts and shelves with bottles (decor)
-    for (const px of [110, 470, 810, 1170]) {
-      const post = this.add.rectangle(px, 150, 24, 310, 0x2c1a11).setDepth(1);
-      bg.add(post);
-    }
-    for (const sx of [230, 560, 900, 1090]) {
-      const shelf = this.add.rectangle(sx, 152, 150, 8, 0x4a2c1b).setDepth(2);
-      bg.add(shelf);
-      for (let i = 0; i < 5; i++) {
-        const bx = sx - 56 + i * 27;
-        const col = [0x3f6b35, 0x6e3d1f, 0x4a3f6b, 0x6b5b24][(i + sx) % 4];
-        bg.add(this.add.rectangle(bx, 136, 11, 26, col).setDepth(2));
-        bg.add(this.add.rectangle(bx, 119, 5, 8, col).setDepth(2));
+    for (let x = 120, i = 0; x < farMaxX - 200; x += 760, i++) {
+      const win = this.add.image(x, 306, 'window-arch').setOrigin(0.5, 1);
+      win.setScrollFactor(0.9, 1).setDepth(-730);
+      const beam = this.add.image(x + 10, 220, 'moonbeam').setOrigin(0.5, 0);
+      beam.setScrollFactor(0.9, 1).setDepth(-720).setBlendMode('ADD').setAlpha(0.42);
+      beam.setRotation(-0.26).setScale(1.3, 1.15);
+      this.windows.push({ beam, phase: i * 1.7 });
+      const paint = this.add.image(x + 360, 250, `painting-${i % 3}`).setOrigin(0.5, 0.5);
+      paint.setScrollFactor(0.9, 1).setDepth(-730);
+      if (i % 2 === 0) {
+        const shelf = this.add.image(x + 250, 335, 'shelf-unit').setOrigin(0.5, 1);
+        shelf.setScrollFactor(0.9, 1).setDepth(-735).setScale(0.92);
+      } else {
+        const tr = this.add.image(x + 255, 280, 'horns-trophy').setOrigin(0.5, 0.5);
+        tr.setScrollFactor(0.9, 1).setDepth(-730);
+        const db = this.add.image(x + 395, 325, 'dartboard').setOrigin(0.5, 0.5);
+        db.setScrollFactor(0.9, 1).setDepth(-730);
       }
     }
 
-    // Chandeliers / hanging lamps with glow
-    this.lamps = [];
-    for (const lx of [200, 640, 1080]) {
-      const chain = this.add.rectangle(lx, 18, 4, 46, 0x1c140e);
-      bg.add(chain);
-      const lamp = this.add.image(lx, 54, 'lamp').setDepth(3);
-      bg.add(lamp);
-      const glow = this.add.image(lx, 90, 'glow').setScale(2.6, 2.0).setAlpha(0.32).setBlendMode(Phaser.BlendModes.ADD);
-      bg.add(glow);
-      this.lamps.push({ lamp, glow, phase: rand(0, 6) });
+    // 2. Пол — расширен вниз и вверх, чтобы любой экран был заполнен
+    for (let x = -600; x < WORLD.width + 800; x += 512) {
+      for (let r = 0; r < 5; r++) {
+        const y = 405 + r * 256;
+        const t = this.add.image(x, y, r === 0 ? 'floor-tile' : (r % 2 ? 'floor-front' : 'floor-tile')).setOrigin(0, 0);
+        t.setDepth(-1000).setScrollFactor(1, 1);
+        if (r > 1) t.setAlpha(0.88);
+      }
+    }
+    // Плинтус вдоль стены
+    const skirt = this.add.rectangle(WORLD.width / 2, 409, WORLD.width + 1200, 18, 0x261409);
+    skirt.setDepth(-990);
+
+    // Мягкие тёплые пятна света на полу от ламп
+    for (let x = 180; x < WORLD.width + 200; x += 520) {
+      const pool = this.add.image(x, 548, 'glow-radial').setScale(2.6, 1.35);
+      pool.setBlendMode('ADD').setAlpha(0.28).setDepth(-980);
     }
 
-    // Long bar counter on the right side (visual landmark)
-    this.barCounter = this.add.container(1090, 300).setDepth(2);
-    this.barCounter.add(this.add.image(0, 0, 'bar-front').setOrigin(0.5, 0).setScale(1.2, 1));
-    this.barCounter.add(this.add.image(-30, -14, 'keg').setScale(0.85));
-    this.barCounter.add(this.add.image(58, -20, 'keg').setScale(0.75));
-    bg.add(this.barCounter);
+    // 3. Барная стойка, камины, балки и вывеска (мир, scrollFactor 1, depth за спинами)
+    const bar1 = this.add.image(120, 408, 'bar-counter').setOrigin(0, 1).setDepth(392).setScale(0.92);
+    const bar2 = this.add.image(120 + 700 * 0.92, 408, 'bar-counter').setOrigin(0, 1).setDepth(392).setScale(0.92);
 
-    // Floor
-    const floorY = 310;
-    this.floor = this.add.image(0, floorY, 'floor-planks').setOrigin(0, 0).setDisplaySize(W, VIEW.height - floorY + 40);
-    bg.add(this.floor);
-    // Worn rugs in zones
-    this.rugs = [];
-    for (const rx of [360, 900]) {
-      const rug = this.add.image(rx, 540, 'rug').setAlpha(0.9).setScale(1.15);
-      this.hall.add(rug);
-      this.rugs.push(rug);
+    // Главная вывеска «КОЗЁЛ»
+    this.mainSign = this.add.image(575, -92, 'sign-tavern').setOrigin(0.5, 0).setDepth(340).setScale(0.86);
+
+    // Вертикальные дубовые балки по стене
+    for (let x = 40; x < WORLD.width; x += 265) {
+      const b = this.add.image(x, 410, 'beam-vertical').setOrigin(0.5, 1);
+      b.setDepth(395).setScale(0.85, 0.93).setAlpha(0.92);
+    }
+    // Горизонтальная балка над головами
+    for (let x = -200; x < WORLD.width + 400; x += 1000) {
+      const bh = this.add.image(x, -12, 'beam-horizontal').setOrigin(0, 0).setDepth(390).setScale(1.2, 0.85);
     }
 
-    // Barrels & crates along back wall (decor, non-interactive)
-    for (const bx of [40, 95, 149, 1180, 1235, 510, 548]) {
-      const d = this.add.image(bx, 326 + (bx % 3) * 4, 'keg').setScale(0.85).setOrigin(0.5, 1);
-      this.hall.add(d);
-    }
-
-    // Door on left edge (entry point marker)
-    this.doorGlow = this.add.rectangle(28, 330, 90, 150, 0xffa64d, 0.0).setBlendMode(Phaser.BlendModes.ADD);
-    this.hall.add(this.doorGlow);
-
-    // Fire glow sprites list for update
-    this._fireGlows = [];
-    for (const fx of [140, 640, 1130]) {
-      const g = this.add.image(fx, 230, 'glow').setScale(3.2, 2.4).setAlpha(0.14).setBlendMode(Phaser.BlendModes.ADD);
-      this.hall.add(g);
-      this._fireGlows.push({ img: g, baseX: fx, baseY: 230 });
-    }
-
-    // Rain / dust motes container
-    this.rainLayer = this.add.container(0, 0).setDepth(8500);
-
-    // Barricade barrier objects (invisible until zone lock)
-    this.barrierLeft = this._makeBarrier(0);
-    this.barrierRight = this._makeBarrier(1);
-    this.hall.add(this.barrierLeft);
-    this.hall.add(this.barrierRight);
-    this.barriers = [this.barrierLeft, this.barrierRight];
-    this._setBarriers(null, null);
-  }
-
-  _makeBarrier(idx) {
-    const c = this.add.container(0, 430);
-    const img = this.add.image(0, 0, 'barrier').setOrigin(0.5, 0.5);
-    c.add(img);
-    c.setData('idx', idx);
-    c.setVisible(false);
-    c.setDepth(3000);
-    return c;
-  }
-
-  _buildBarriers(minX, maxX) {
-    this._setBarriers(minX, maxX);
-  }
-
-  _setBarriers(minX, maxX) {
-    if (minX == null) {
-      this.barrierLeft.setVisible(false);
-      this.barrierRight.setVisible(false);
-      return;
-    }
-    this.barrierLeft.setPosition(minX - 26, 520).setScale(1, 1.05).setVisible(true);
-    this.barrierRight.setPosition(maxX + 26, 520).setScale(-1, 1.05).setVisible(true);
-    this.barrierLeft.setDepth(900);
-    this.barrierRight.setDepth(900);
-  }
-
-  _initAmbientLife() {
-    // Spectator goats watching from behind the fight line
-    const specs = [
-      { x: 150, y: 336, style: 'foma', tint: 0xcabfb0 },
-      { x: 760, y: 330, style: 'kuzma', tint: 0xb9a998 },
-      { x: 1015, y: 334, style: 'agata', tint: 0xd9cbb8 },
-    ];
-    for (const s of specs) {
-      const rig = new GoatRig(this, { styleKey: s.style, scale: 0.66, coatTint: s.tint, isPlayer: false });
-      rig.root.setPosition(s.x, s.y).setDepth(Math.round(s.y));
-      rig.setState('cheer');
-      this.hall.add(rig.root);
-      this._spectators.push({ rig, phase: rand(0, 6), baseX: s.x, baseY: s.y, excited: 0, hurtFlash: 0 });
-    }
-
-    // Bartender behind bar polishing mug
-    this.bartender = new GoatRig(this, { styleKey: 'chef', scale: 0.72, coatTint: 0xd6c7b2 });
-    this.bartender.root.setPosition(1090, 300).setDepth(5);
-    this.bartender.setState('idle');
-    this.hall.add(this.bartender.root);
-    this._spectators.push({ rig: this.bartender, phase: 1.2, baseX: 1090, baseY: 300, excited: 0, isBar: true });
-
-    // Fire sprites near wall torches
-    for (const fx of [140, 1130]) {
-      const f = this.add.image(fx, 205, 'flame-0').setScale(0.65).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.85);
-      this.hall.add(f);
-      this._fires.push({ img: f, phase: rand(0, 3), x: fx, y: 205 });
-    }
-  }
-
-  // ---------------------------------------------------------------- input
-
-  _bindInput() {
-    const kb = this.input.keyboard;
-    if (kb) {
-      kb.addCapture(['UP', 'DOWN', 'LEFT', 'RIGHT', 'SPACE', 'W', 'A', 'S', 'D']);
-      kb.on('keydown', (ev) => {
-        this.inputSys.lastDevice = 'keyboard';
-        const code = ev.code;
-        this.inputSys.keys[code] = true;
-        if (ev.repeat) return;
-        if (code === 'KeyJ' || code === 'KeyZ') this.inputSys.pressQueue.add('light');
-        if (code === 'KeyK' || code === 'KeyX') this.inputSys.pressQueue.add('heavy');
-        if (code === 'Space') this.inputSys.pressQueue.add('jump');
-        if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyL') this.inputSys.pressQueue.add('dash');
-        if (code === 'KeyU' || code === 'KeyC' || code === 'KeyE') this.inputSys.pressQueue.add('special');
-        if (code === 'KeyI' || code === 'KeyV') this.inputSys.pressQueue.add('pickup');
-        if (code === 'KeyQ') this.inputSys.pressQueue.add('throw');
-        if (code === 'Escape' || code === 'KeyP') this.pressQueueAdd('pause');
-        if (code === 'KeyM') this.pressQueueAdd('mute');
-      });
-      kb.on('keyup', (ev) => {
-        this.inputSys.keys[ev.code] = false;
-      });
-    }
-    window.addEventListener('blur', () => {
-      this.inputSys.keys = {};
-      this.inputSys.touchHeld = {};
-      this.inputSys.joyX = 0;
-      this.inputSys.joyY = 0;
-      this.inputSys.joyActive = false;
-      if (this.mode === 'playing' && !this.paused) this.events.emit('requestpause');
+    // Камины с живым огнём (3 штуки вдоль длинного зала)
+    this.fires = [];
+    [1285, 2310, 3395].forEach((fx, idx) => {
+      const fp = this.add.image(fx, 412, 'fireplace').setOrigin(0.5, 1).setDepth(397);
+      const glow = this.add.image(fx, 350, 'glow-radial').setScale(2.4).setBlendMode('ADD').setAlpha(0.5).setDepth(396);
+      const flames = [];
+      for (let k = 0; k < 3; k++) {
+        const fl = this.add.image(fx + (k - 1) * 28, 306, `flame-${k}`).setOrigin(0.5, 1).setDepth(399 + k * 0.1).setScale(0.86, 0.92);
+        fl.setAlpha(0.96);
+        flames.push(fl);
+      }
+      // Полено/подставка перед камином и кочерга (декор)
+      this.fires.push({ x: fx, glow, flames, phase: idx * 2.1 });
     });
+
+    // Картины/черепа в промежутках между каминами и пивные кеги на стене
+    [830, 1760, 2760, 3800].forEach((x, i) => {
+      const sh = this.add.image(x, 350, 'shelf-unit').setOrigin(0.5, 1).setDepth(398).setScale(0.8);
+      const cr = this.add.image(x + 150, 258, `painting-${(i + 1) % 3}`).setOrigin(0.5, 0.5).setDepth(397);
+    });
+
+    // Босс-альков в конце зала: большая вывеска и красные знамёна
+    const bossBanner1 = this.add.rectangle(3900, 140, 64, 230, 0x6f1d2c).setDepth(391);
+    const bossBanner2 = this.add.rectangle(4230, 140, 64, 230, 0x6f1d2c).setDepth(391);
+    this.add.image(4065, -70, 'sign-tavern').setOrigin(0.5, 0).setDepth(342).setScale(0.62);
+
+    // Люстры на цепях (передний план, высоко — не закрывают драку)
+    this.chandeliers = [];
+    for (let x = 260; x < WORLD.width + 300; x += 640) {
+      const ch = this.add.image(x, -60, 'chandelier').setOrigin(0.5, 0).setScale(0.88).setDepth(1700);
+      const gl = this.add.image(x, 45, 'glow-radial').setScale(1.9).setBlendMode('ADD').setAlpha(0.36).setDepth(1701);
+      this.chandeliers.push({ ch, gl, phase: x * 0.013 });
+    }
+
+    // Зрители у дальней стены — суставные козлы с кружками (вне барной стойки и каминов)
+    this.spectators = [];
+    const specDefs = [
+      [1505, 'patronA', 0], [1562, 'patronB', 1], [2030, 'drunk', 2],
+      [2485, 'patronB', 3], [2545, 'patronA', 4], [2895, 'patronB', 5],
+      [3655, 'patronA', 6], [3715, 'patronB', 7],
+    ];
+    specDefs.forEach(([sx, st, i]) => {
+      const sy = 418 + (i % 2) * 6;
+      const rig = new GoatRig(this, st, { scale: 0.82, x: sx, y: sy, facing: i % 2 ? -1 : 1, phase: i * 1.3 });
+      rig.setWeapon('mug');
+      this.spectators.push({ rig, x: sx, baseY: sy, phase: i * 1.3 });
+    });
+
+    // Бармен за стойкой (полноценный суставной козёл в фартуке/рубахе)
+    this.bartenderRig = new GoatRig(this, 'patronB', { scale: 0.88, x: 365, y: 398, facing: 1 });
+    this.bartenderRig.root.setDepth(391); // за стойкой
+
+    // Пороховой бочонок и указатель "ВПРАВО"
+    this.goChevron = this.add.image(0, 0, 'chevron').setVisible(false).setDepth(1800).setScale(0.9);
   }
 
-  pressQueueAdd(act) {
-    this.inputSys.pressQueue.add(act);
+  _buildBarriers() {
+    this.barrierImgs = [];
+    for (let side = 0; side < 2; side++) {
+      for (let k = 0; k < 3; k++) {
+        const img = this.add.image(0, 0, 'barrier').setVisible(false);
+        img.setOrigin(0.5, 1).setScale(0.86);
+        this.barrierImgs.push({ img, side, row: k });
+      }
+    }
   }
 
-  // API used by UI touch controls
-  setJoystick(x, y, active) {
-    this.inputSys.joyX = x;
-    this.inputSys.joyY = y;
-    this.inputSys.joyActive = active;
-    if (active) this.inputSys.lastDevice = 'touch';
+  _setBarriers(arena) {
+    for (const b of this.barrierImgs) {
+      if (!arena) { b.img.setVisible(false); continue; }
+      const x = b.side === 0 ? arena.left + 6 : arena.right - 6;
+      const y = 456 + b.row * 92;
+      b.img.setPosition(x, y);
+      b.img.setScale(0.62);
+      b.img.setDepth(y + 40);
+      b.img.setVisible(true);
+      b.img.setAlpha(1);
+    }
   }
 
-  setTouchHeld(act, down) {
-    this.inputSys.touchHeld[act] = down;
-    if (down) this.inputSys.pressQueue.add(act);
-    this.inputSys.lastDevice = 'touch';
-  }
-
-  pressTouchAction(act) {
-    this.inputSys.pressQueue.add(act);
-    this.inputSys.lastDevice = 'touch';
-  }
-
-  clearInputs() {
-    this.inputSys.keys = {};
-    this.inputSys.touchHeld = {};
-    this.inputSys.pressQueue.clear();
-    this.inputSys.joyX = 0;
-    this.inputSys.joyY = 0;
+  // ================= ВВОД =================
+  _buildInputState() {
+    this.pInput = { moveX: 0, moveY: 0, lightPressed: false, heavyPressed: false, jumpPressed: false, dashPressed: false, specialPressed: false, dropPressed: false };
+    this.gamepadPrev = new Array(18).fill(false);
   }
 
   _readInput() {
-    const k = this.inputSys.keys;
-    const inp = {
-      x: 0, y: 0,
-      light: false, heavy: false, jump: false, dash: false, special: false, pickup: false, throwW: false,
-    };
-    if (k['KeyA'] || k['ArrowLeft']) inp.x -= 1;
-    if (k['KeyD'] || k['ArrowRight']) inp.x += 1;
-    if (k['KeyW'] || k['ArrowUp']) inp.y -= 1;
-    if (k['KeyS'] || k['ArrowDown']) inp.y += 1;
+    const inp = this.pInput;
+    const ext = this.ui ? this.ui.getInputSnapshot() : { moveX: 0, moveY: 0, presses: {} };
+    let mx = ext.moveX || 0, my = ext.moveY || 0;
+    const pr = ext.presses || {};
+    let l = Boolean(pr.light), h = Boolean(pr.heavy), j = Boolean(pr.jump), d = Boolean(pr.dash), s = Boolean(pr.special), q = Boolean(pr.drop);
 
-    if (this.inputSys.joyActive || Math.abs(this.inputSys.joyX) > 0.01 || Math.abs(this.inputSys.joyY) > 0.01) {
-      inp.x += this.inputSys.joyX;
-      inp.y += this.inputSys.joyY;
-    }
+    // Геймпад
+    try {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (let i = 0; i < pads.length; i++) {
+        const gp = pads[i];
+        if (!gp) continue;
+        const dz = (v) => Math.abs(v) < 0.24 ? 0 : v;
+        mx += dz(gp.axes[0] || 0) + ((gp.buttons[15]?.pressed ? 1 : 0) - (gp.buttons[14]?.pressed ? 1 : 0));
+        my += dz(gp.axes[1] || 0) + ((gp.buttons[13]?.pressed ? 1 : 0) - (gp.buttons[12]?.pressed ? 1 : 0));
+        const btn = (idx) => Boolean(gp.buttons[idx]?.pressed);
+        if (btn(2) && !this.gamepadPrev[2]) l = true;
+        if (btn(3) && !this.gamepadPrev[3]) h = true;
+        if (btn(0) && !this.gamepadPrev[0]) j = true;
+        if ((btn(5) || btn(4)) && !(this.gamepadPrev[5] || this.gamepadPrev[4])) d = true;
+        if (btn(1) && !this.gamepadPrev[1]) s = true;
+        if (btn(9) && !this.gamepadPrev[9] && this.ui) {
+          if (this.mode === 'playing') this.ui.pauseGame(); else if (this.mode === 'paused') this.ui.resumeGame();
+        }
+        for (let b = 0; b < 18; b++) this.gamepadPrev[b] = btn(b);
+        break;
+      }
+    } catch {}
 
-    // Gamepad polling
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    let pad = null;
-    for (let i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) { pad = pads[i]; break; }
-    const pressed = (idx) => {
-      const v = pad && pad.buttons[idx] ? pad.buttons[idx].pressed : false;
-      const prev = this.inputSys.prevPad[idx] || false;
-      this.inputSys.prevPad[idx] = v;
-      return v && !prev;
-    };
-    const held = (idx) => !!(pad && pad.buttons[idx] && pad.buttons[idx].pressed);
-
-    if (pad) {
-      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
-      if (Math.abs(ax) > 0.22) inp.x += ax;
-      if (Math.abs(ay) > 0.22) inp.y += ay;
-      if (pad.buttons[14] && pad.buttons[14].pressed) inp.x -= 1;
-      if (pad.buttons[15] && pad.buttons[15].pressed) inp.x += 1;
-      if (pad.buttons[12] && pad.buttons[12].pressed) inp.y -= 1;
-      if (pad.buttons[13] && pad.buttons[13].pressed) inp.y += 1;
-      if (pressed(2) || held(2)) inp.light = inp.light || pressed(2) || this.inputSys.touchHeld.light;
-      if (pressed(3) || held(3)) inp.heavy = inp.heavy || pressed(3);
-      if (pressed(0) || held(0)) inp.jump = inp.jump || pressed(0);
-      if (pressed(1) || held(5)) inp.dash = inp.dash || pressed(1);
-      if (pressed(4)) inp.special = true;
-      if (pressed(7)) inp.pickup = true;
-      if (pressed(6)) inp.throwW = true;
-      if (pressed(9)) this.pressQueueAdd('pause');
-      inp.light = inp.light || this.inputSys.prevPad[2] && false;
-      if (pressed(2)) inp.light = true;
-      if (held(2)) inp.light = true;
-      if (pressed(3)) inp.heavy = true;
-      if (pressed(0)) inp.jump = true;
-      if (pressed(1)) inp.dash = true;
-    }
-
-    const q = this.inputSys.pressQueue;
-    inp.light = inp.light || q.has('light') || this.inputSys.touchHeld.light;
-    inp.heavy = inp.heavy || q.has('heavy');
-    inp.jump = inp.jump || q.has('jump') || this.inputSys.touchHeld.jump;
-    inp.dash = inp.dash || q.has('dash');
-    inp.special = inp.special || q.has('special');
-    inp.pickup = inp.pickup || q.has('pickup') || this.inputSys.touchHeld.pickup;
-    inp.throwW = inp.throwW || q.has('throw');
-
-    const len = Math.hypot(inp.x, inp.y);
-    if (len > 1) { inp.x /= len; inp.y /= len; }
+    inp.moveX = Math.max(-1, Math.min(1, mx));
+    inp.moveY = Math.max(-1, Math.min(1, my));
+    inp.lightPressed = l;
+    inp.heavyPressed = h;
+    inp.jumpPressed = j;
+    inp.dashPressed = d;
+    inp.specialPressed = s;
+    inp.dropPressed = q;
     return inp;
   }
 
-  // ---------------------------------------------------------------- run lifecycle
-
+  // ================= СБРОС И ЗАПУСК =================
   _clearEntities() {
-    for (const f of this.allFighters) f.destroy();
-    this.fighters = [];
-    this.allFighters = [];
-    this.player = null;
-    this.boss = null;
-    this.props.clear();
+    for (const f of this.fighters) f.destroy();
+    this.fighters.length = 0;
+    for (const p of this.props) p.destroy();
+    this.props.length = 0;
+    for (const t of this.timers) { if (t.fn) t.fn = null; }
+    this.timers.length = 0;
+    for (const r of this.rainSlots) { r.active = false; r.img.setVisible(false); }
+    this.particles.clear();
+    this.ftexts.clear();
     this.projectiles.clear();
     this.shockwaves.clear();
     this.pickups.clear();
     this.puddles.clear();
-    this.particles.clear();
-    this.floatText.clear();
-    this.bottleRain = null;
-    this.spawnQueue = [];
+    this._setBarriers(null);
+    this.goChevron.setVisible(false);
     this.arena = null;
-    this._setBarriers(null, null);
-    if (this.propsFront) {
-      for (const p of this.propsFront) if (p && p.destroy) p.destroy();
-      this.propsFront = [];
+    this.bossRef = null;
+    this.player = null;
+    if (this.ui) this.ui.hideBossBar();
+  }
+
+  _spawnFighter(opts) {
+    const f = new Fighter(this, opts);
+    this.fighters.push(f);
+    if (f.isPlayer) this.player = f;
+    if (f.boss) {
+      this.bossRef = f;
+      if (this.ui) this.ui.showBossBar(f);
     }
-  }
-
-  startAttract() {
-    this._clearEntities();
-    this.mode = 'attract';
-    this.paused = false;
-    this.timeScale = 1;
-    this.zoneIndex = 0;
-    this.zoneState = 'idle';
-    this.attractTimer = 0;
-    this.attractSpawn = 0;
-    // Populate tavern with ambient brawl in the background
-    for (let i = 0; i < 4; i++) {
-      const styles = ['kuzma', 'agata', 'foma', 'drunk'];
-      const f = this.spawnFighter(i === 0 ? 'kuzma' : (i === 3 ? 'drunk' : 'brawler'), {
-        x: 360 + i * 160, y: 470 + (i % 2) * 80, isPlayer: false, team: i % 2, attract: true,
-        styleKey: styles[i % styles.length],
-      });
-      f.aiEnabled = true;
-    }
-  }
-
-  startRun({ styleKey = 'kuzma', difficulty = 'normal' } = {}) {
-    this._clearEntities();
-    this.mode = 'playing';
-    this.paused = false;
-    this.helpOpen = false;
-    this.timeScale = 1;
-    this.hitstopTimer = 0;
-    this.slowmoTimer = 0;
-    this.score = 0;
-    this.kills = 0;
-    this.combo = 0;
-    this.maxCombo = 0;
-    this.comboTimer = 0;
-    this.breaks = 0;
-    this.runTime = 0;
-    this.zoneIndex = -1;
-    this.zoneState = 'idle';
-    this.clearDelay = 0;
-    this.travelTarget = null;
-    this.arena = null;
-    this.hazardTimer = 0;
-    this.endTimer = null;
-    this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal';
-    this.styleKey = STYLES[styleKey] ? styleKey : 'kuzma';
-
-    const spawnX = 220;
-    this.player = new Fighter(this, {
-      type: 'hero', styleKey: this.styleKey, isPlayer: true, team: 0,
-      x: spawnX, y: 560, z: 0, facing: 1, hp: STYLES[this.styleKey].hp,
-    });
-    this.allFighters.push(this.player);
-    this.fighters.push(this.player);
-
-    this.props.spawnForZone(0);
-    this._triggerZone(0);
-    this.camFocusX = spawnX + 120;
-    this.events.emit('runstart', { styleKey: this.styleKey, difficulty: this.difficulty });
-  }
-
-  reviveOnCurrentZone() {
-    if (!this.player || !this.player.dead) return false;
-    const p = this.player;
-    p.revive(Math.round(p.maxHp * 0.65));
-    p.iframe = 2.5;
-    p.x = clamp(p.x, (this.arena ? this.arena.minX : 120) + 60, (this.arena ? this.arena.maxX : 1160) - 60);
-    // Clear dangerous projectiles and stagger nearby enemies so revive is fair
-    this.projectiles.clear();
-    for (const f of this.fighters) {
-      if (f.team !== 0 && !f.dead && Math.abs(f.x - p.x) < 260) {
-        f.takeDamage(12, p, { knockX: 420, knockY: 0, launchZ: 260, dir: f.x >= p.x ? 1 : -1, tag: 'special' });
-      }
-    }
-    this.shockwaves.spawn(p.x, p.y, { color: 0xffc857, maxR: 300, duration: 0.5 });
-    this.particles.burst('spark', p.x, p.y, 30, { spread: 260, up: 200 });
-    this.soundPlay('special');
-    this.bleatSound('goat');
-    this.floatText.show(p.x, p.y - 170, 'СНОВА В СТРОЮ!', { color: '#ffd166', size: 30 });
-    this.zoneState = 'fighting';
-    this.paused = false;
-    this.helpOpen = false;
-    return true;
-  }
-
-  get zoneDef() {
-    return ZONES[clamp(this.zoneIndex, 0, ZONES.length - 1)];
-  }
-
-  _triggerZone(index) {
-    this.zoneIndex = index;
-    const z = ZONES[index];
-    if (!z) return;
-    this.zoneState = 'fighting';
-    this.clearDelay = 0;
-    this.spawnIndex = 0;
-    this.spawnTimer = 0.35;
-    this.arena = { minX: z.minX, maxX: z.maxX };
-
-    // Recycle leftover corpses and rebuild arena props
-    for (const f of this.allFighters) {
-      if (f !== this.player && (f.dead || f.team !== 0)) f.markForRemoval = true;
-    }
-    this.props.spawnForZone(index);
-
-    // Build spawn queue (list of batches; batch spawns when active enemies thin out)
-    this.spawnQueue = z.waves.map((w) => w.slice());
-    this.waveIndex = 0;
-    this._spawnNextWave();
-
-    this.events.emit('zonestart', { index, name: z.name, subtitle: z.subtitle, boss: !!z.boss });
-    this.soundPlay(z.boss ? 'bosshorn' : 'bell');
-
-    if (z.boss) {
-      // Boss enters after a short dramatic beat with his retinue
-      this.spawnTimer = 1.1;
-      this.pendingBoss = z.boss;
-    } else {
-      this.pendingBoss = null;
-    }
-
-    // Position barriers at zone edges (invisible walls shown as bar tables / furniture pile)
-    this._setBarriers(z.minX, z.maxX);
-
-    // Ambient excitement for spectators
-    for (const s of this._spectators) s.excited = 3.5;
-  }
-
-  _spawnNextWave() {
-    if (this.waveIndex >= this.spawnQueue.length) return;
-    const batch = this.spawnQueue[this.waveIndex];
-    this.waveIndex++;
-    this._spawnGroup(batch, false);
-  }
-
-  _spawnGroup(list, isBossSpawn) {
-    const z = this.zoneDef;
-    const minX = this.arena ? this.arena.minX : 60;
-    const maxX = this.arena ? this.arena.maxX : 1220;
-    list.forEach((type, i) => {
-      // Spawn from door / right edge / drop-in from above
-      const fromLeft = i % 3 === 0;
-      const x = isBossSpawn ? (minX + maxX) * 0.5 + 140
-        : (fromLeft ? clamp(minX + 30 + i * 36, minX + 20, maxX - 20)
-                    : clamp(maxX - 30 - i * 42, minX + 20, maxX - 20));
-      const y = rand(GROUND.top + 25, GROUND.bottom - 15);
-      const f = this.spawnFighter(type, {
-        x, y, z: isBossSpawn ? 0 : (fromLeft ? 0 : 120),
-        facing: fromLeft ? 1 : -1,
-        isPlayer: false, team: 1,
-      });
-      if (!isBossSpawn && !fromLeft) {
-        f.vz = -40;
-        f.landSlam = f.typeDef.weight >= 90 ? 0.4 : 0;
-      }
-      if (f.isBoss) {
-        this.boss = f;
-      }
-    });
-  }
-
-  spawnFighter(type, opts = {}) {
-    const f = new Fighter(this, { type, ...opts });
-    this.allFighters.push(f);
-    if (!f.dead) this.fighters.push(f);
     return f;
   }
 
-  get aliveEnemies() {
-    return this.fighters.filter((f) => f.team !== 0 && !f.dead && !f.markForRemoval);
+  _buildRunProps() {
+    const layouts = [
+      // [type, x, y]
+      ['table', 340, 610], ['chair', 255, 596], ['chair', 420, 616], ['table', 690, 470],
+      ['barrel', 140, 604], ['barrel', 815, 612], ['barrel', 520, 628],
+      ['table', 1080, 606], ['chair', 1000, 595], ['barrel', 1210, 466], ['table', 1580, 474],
+      ['barrel-red', 1435, 604], ['barrel', 1690, 614], ['chair', 1610, 618], ['barrel', 1280, 622],
+      ['table', 1960, 474], ['chair', 1890, 468], ['barrel', 1915, 618], ['table', 2440, 604],
+      ['barrel-red', 2235, 612], ['barrel', 2605, 472], ['chair', 2500, 590], ['table', 2230, 478],
+      ['table', 2860, 474], ['barrel', 2885, 614], ['barrel-red', 3070, 608], ['barrel-red', 3220, 472],
+      ['table', 3350, 608], ['chair', 3290, 622], ['barrel', 3445, 474], ['barrel', 2795, 478],
+      ['barrel', 3640, 616], ['barrel', 4295, 614], ['barrel-red', 4310, 464],
+    ];
+    for (const [kind, x, y] of layouts) this.props.push(new Prop(this, kind, x, y));
+    // Стартовые предметы в зонах (оружие лежит открыто, чтобы учить механику)
+    this.pickups.spawn('bottle', 300, 552, false);
+    this.pickups.spawn('broom', 1290, 558, false);
+    this.pickups.spawn('stool', 2080, 556, false);
+    this.pickups.spawn('bottle', 2910, 552, false);
   }
 
-  // ---------------------------------------------------------------- combat resolution
-
-  // Perform a melee sweep attack from `attacker`. Returns list of hit fighters.
-  meleeSweep(attacker, spec) {
-    const reach = spec.reach || 95;
-    const arc = spec.arc || 1.1;
-    const hits = [];
-    const dmgMult = spec.dmgMult || 1;
-    const targets = this.fighters;
-    for (const t of targets) {
-      if (t === attacker || t.dead || t.markForRemoval) continue;
-      if (!spec.friendlyFire && t.team === attacker.team) continue;
-      if (attacker.attract && t.team === attacker.team) continue;
-      if (t.iframe > 0 && !spec.ignoreIframe) continue;
-      // Position: t.x +/- reach relative to attacker facing, y within depth band
-      const dx = t.x - attacker.x;
-      const dir = attacker.facing || 1;
-      const forward = dx * dir;
-      const dy = Math.abs(t.y - attacker.y);
-      const maxDepth = spec.depth || (attacker.scaleZ || 1) * 42 + (spec.depthBonus || 0);
-      if (forward < -(t.halfWidth || 22) * 0.65 || forward > reach + (t.halfWidth || 22)) continue;
-      if (dy > maxDepth) continue;
-      // Z overlap (attacker's strike height vs target's body height)
-      const aZ = attacker.z || 0;
-      const strikeLow = aZ - 10;
-      const strikeHigh = aZ + (spec.height || 95) + (attacker.zBody || 95);
-      if (t.z > strikeHigh || t.z + t.bodyHeight < strikeLow) continue;
-      // Wide arcs (spin attacks) can also hit slightly behind
-      if (spec.spin) {
-        if (Math.hypot(dx, (t.y - attacker.y) * 1.9) > reach + (t.halfWidth || 22)) continue;
-      }
-      // Boss shield / armor check happens inside takeDamage
-      const res = t.takeDamage(spec.damage || 10, attacker, {
-        knockX: spec.knockX ?? 180,
-        knockY: spec.knockY ?? 40,
-        launchZ: spec.launchZ ?? 120,
-        dir: spec.knockDir || (dx === 0 ? dir : Math.sign(dx)),
-        stun: spec.stun ?? 0.28,
-        tag: spec.tag || 'light',
-        weapon: spec.weapon || null,
-        unblockable: spec.unblockable,
-        crit: spec.crit,
-      });
-      if (res !== false && !res.blocked) {
-        hits.push({ target: t, res });
-      } else if (res && res.blocked) {
-        this.particles.burst('spark', t.x - t.facing * 18, t.y - 90, 6, { spread: 160, up: 60 });
-        this.soundPlay('block');
-      }
-    }
-
-    // Props also take melee hits
-    if (spec.hitProps !== false) {
-      const propHits = this.props.meleeHit(attacker.x + attacker.facing * reach * 0.55, attacker.y, reach * 0.75, spec.depth || 55, {
-        damage: (spec.damage || 10) * (spec.propMult || 1.1),
-        dir: attacker.facing,
-        byPlayer: attacker.isPlayer || attacker.team === 0,
-        attacker,
-      });
-      for (const ph of propHits) {
-        this._onPropDamaged(ph.prop, ph.result, attacker);
-      }
-    }
-
-    if (hits.length > 0) {
-      // Hit resolution feedback: sparks, hitstop, sound
-      let first = hits[0];
-      const hx = first.target.x - first.target.facing * 12;
-      const hy = first.target.y - 88 - first.target.z;
-      this.particles.burst('hit', hx, hy, spec.tag === 'heavy' ? 22 : 12, { spread: 220, up: 110 });
-      if (spec.tag === 'heavy') {
-        this.particles.burst('wood', hx, hy, 6, { spread: 180, up: 160 });
-        this.shockwaves.spawn(first.target.x, first.target.y, { color: 0xffd166, maxR: 110, duration: 0.28 });
-      }
-      const heavy = spec.tag === 'heavy' || spec.tag === 'special';
-      this.hitstop(heavy ? 0.075 : 0.038);
-      this.addShake(heavy ? 0.55 : 0.22);
-      this.soundPlay(spec.tag === 'special' ? 'special' : (heavy ? 'heavy' : 'hit'), { crit: spec.crit });
-      if (attacker.isPlayer) {
-        this.bleatSound('enemy', 0.7);
-        this.registerPlayerHit(first.target, spec);
-      } else if (first.target.isPlayer) {
-        this.bleatSound('player', 1);
-      }
-    }
-
-    return hits;
+  _startAttract() {
+    this._clearEntities();
+    this.isAttract = true;
+    this.mode = 'title';
+    this.rng = createRng(this.urlSeed !== null ? hashSeed(this.urlSeed) + 99 : 90210);
+    this.arena = { left: 940, right: 1420, index: 0 };
+    this._buildRunProps();
+    const charIdx = this.ui ? this.ui.save.selectedChar : 0;
+    this._spawnFighter({ isPlayer: true, charIndex: charIdx, x: 1090, y: 556, facing: 1 });
+    this._spawnFighter({ enemyType: 'drunk', x: 1230, y: 545, facing: -1, z: 180 });
+    this._spawnFighter({ enemyType: 'charger', x: 1300, y: 590, facing: -1, z: 200 });
+    this._spawnFighter({ enemyType: 'drunk', x: 1160, y: 625, facing: -1, z: 150 });
+    this.camX = 1090;
+    this.camY = 495;
+    if (this.game.sound) { /* мы используем свой WebAudio-движок */ }
+    if (this.ui && this.ui.sound) this.ui.sound.setMode('menu');
   }
 
-  registerPlayerHit(target, spec) {
-    this.combo++;
-    this.comboTimer = 2.6;
-    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-    const mult = 1 + Math.min(3, this.combo * 0.06);
-    this.score += Math.round((spec.score || 20) * mult);
-    if (this.combo > 0 && this.combo % 10 === 0) {
-      this.floatText.show(this.player.x, this.player.y - 210, `${this.combo} УДАРОВ!`, { color: '#ffd166', size: 30 });
-    }
-  }
+  startRun(charIndex, difficultyKey = 'normal') {
+    this._clearEntities();
+    this.difficultyKey = difficultyKey === 'hot' ? 'hot' : 'normal';
+    this.difficulty = DIFFICULTY[this.difficultyKey];
+    const runSalt = this.urlSeed !== null ? hashSeed(this.urlSeed) : ((performance.now() * 1000) >>> 0);
+    this.rng = createRng(runSalt);
+    this._buildRunProps();
 
-  onPlayerHitLanded(target, damage, tag) {
-    this.player.rageGain(tag === 'heavy' ? 4.2 : (tag === 'special' ? 1.2 : 3.0));
-  }
-
-  onPlayerDamaged(amount) {
+    this.isAttract = false;
+    this.mode = 'playing';
+    this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
-    this.addShake(0.45);
-    this.damageVignette(0.45);
+    this.maxCombo = 0;
+    this.kills = 0;
+    this.damageTaken = 0;
+    this.runTime = 0;
+    this.revives = 0;
+    this.currentZone = -1;
+    this.zoneState = 'roam';
+    this.arena = null;
+    this.zoneIntroTimer = 1.1;
+    this.reinforceTimer = 0;
+    this.spawnQueue = [];
+    this.victoryTriggered = false;
+    this.defeatTriggered = false;
+    this.timeScale = 1;
+    this.slowMoTimer = 0;
+    this.hitstopTimer = 0;
+    this.cheerTimer = 0;
+
+    const p = this._spawnFighter({ isPlayer: true, charIndex, x: 205, y: 550, facing: 1 });
+    p.iframe = 1.5;
+    this.camX = 420;
+    this.camY = 495;
+    this.accum = 0;
+
+    if (this.ui) {
+      this.ui.hideBossBar();
+      this.ui.refreshWavePips(-1, 'roam');
+      this.ui.hideObjectiveHint();
+      this.ui.notify('Добро пожаловать в «Козла»! Подбери бутылку с пола и бей козлов.', 4.2);
+    }
+    if (this.ui && this.ui.sound) { this.ui.sound.setMode('combat'); this.ui.sound.play('bell'); }
   }
 
-  damageVignette(strength = 0.5) {
-    this.flashOverlay.setFillStyle(0xc92a2a, 1).setAlpha(strength * 0.5);
-    this.tweens.add({ targets: this.flashOverlay, alpha: 0, duration: 320, ease: 'Quad.easeOut' });
+  returnToTitle() {
+    this._startAttract();
   }
 
-  flashScreen(color = 0xfff1c2, alpha = 0.28, duration = 200) {
-    this.flashOverlay.setFillStyle(color, 1).setAlpha(alpha);
-    this.tweens.add({ targets: this.flashOverlay, alpha: 0, duration, ease: 'Quad.easeOut' });
-  }
+  // ================= ДИРЕКТОР ЗАВАРУХ =================
+  _updateDirector(dt) {
+    const s = this;
+    if (this.victoryTriggered || this.defeatTriggered) return;
 
-  onFighterKilled(fighter, killer) {
-    // Remove from active list, leave corpse for a while
-    this.fighters = this.fighters.filter((f) => f !== fighter);
-    if (fighter.isPlayer) {
-      this.bleatSound('player', 1.2);
-      this.soundPlay('ko');
-      this.addShake(0.8);
-      this.slowmo(0.3, 1.4, true);
-      this.zoneState = 'gameover-pending';
-      this.endTimer = { t: 1.9, real: true, fn: () => this._finishGameOver() };
-      this.events.emit('playerdied', {});
+    // Доспавн в аттракт-режиме на титуле
+    if (this.isAttract) {
+      let aliveEnemies = 0;
+      for (const f of this.fighters) if (!f.isPlayer && !f.dead) aliveEnemies++;
+      if (aliveEnemies === 0) {
+        this.attractRespawnTimer -= dt;
+        if (this.attractRespawnTimer <= 0) {
+          this.attractRespawnTimer = 1.5;
+          const types = ['drunk', this.rng.chance(0.5) ? 'charger' : 'chef'];
+          for (const tp of types) {
+            const side = this.rng.chance(0.5) ? -1 : 1;
+            this._spawnFighter({ enemyType: tp, x: 1180 + side * this.rng.range(80, 150), y: this.rng.range(460, 625), z: 280, facing: -side });
+          }
+          // Оживляем аттракт-козла, если он уже на полу
+          if (this.player && this.player.dead) {
+            this.player.destroy();
+            const idx = this.fighters.indexOf(this.player);
+            if (idx >= 0) this.fighters.splice(idx, 1);
+            this.player = null;
+            const hero = this._spawnFighter({ isPlayer: true, charIndex: this.ui ? this.ui.save.selectedChar : 0, x: 1080, y: 555, z: 220, facing: 1 });
+            hero.iframe = 1;
+          }
+        }
+      }
       return;
     }
 
-    const byPlayer = killer && (killer.isPlayer || killer.team === 0);
-    if (byPlayer) {
-      this.kills++;
-      const pts = fighter.typeDef.score || 200;
-      const bonus = Math.round(pts * (1 + Math.min(2, this.combo * 0.05)));
-      this.score += bonus;
-      this.floatText.show(fighter.x, fighter.y - fighter.z - 150, `+${bonus}`, { color: '#ffd166', size: 26 });
-      this.player.rageGain(fighter.isBoss ? 35 : 10);
-      if (fighter.isBoss || fighter.type === 'bouncer') {
-        // Rage drop / food drop from big enemies
-        if (fighter.isBoss) {
-          this.pickups.spawn(fighter.x, fighter.y, 'ale');
-          this.pickups.spawn(fighter.x + 40, fighter.y + 12, 'meat');
-          this.pickups.spawn(fighter.x - 40, fighter.y - 10, 'rage');
-        } else {
-          this.pickups.spawn(fighter.x, fighter.y, chance(0.5) ? 'meat' : 'ale');
+    if (this.zoneState === 'roam') {
+      const nextZ = this.currentZone + 1;
+      if (nextZ === 0) {
+        this.zoneIntroTimer -= dt;
+        if (this.zoneIntroTimer <= 0) this._triggerZone(0);
+      } else if (nextZ < ZONES.length) {
+        if (this.ui) this.ui.showObjectiveHint(nextZ === 4 ? 'К барону в дальний зал →' : 'Иди вправо к следующей заварухе →');
+        this.goChevron.setVisible(true);
+        const gx = this.arena ? this.arena.right - 70 : ZONES[nextZ].triggerX + 40;
+        this.goChevron.setPosition(gx + Math.sin(this.elapsed * 5) * 12, 414 + Math.sin(this.elapsed * 5) * 6);
+        if (this.player && this.player.x >= ZONES[nextZ].triggerX) {
+          this._triggerZone(nextZ);
         }
-      } else if (chance(0.22)) {
-        this.pickups.spawn(fighter.x, fighter.y, pick(['ale', 'rage', 'coin']));
+      }
+      return;
+    }
+
+    if (this.zoneState === 'fight') {
+      this.goChevron.setVisible(false);
+      let aliveEnemies = 0;
+      for (let i = 0; i < this.fighters.length; i++) {
+        const f = this.fighters[i];
+        if (!f.isPlayer && !f.dead) aliveEnemies++;
+      }
+      if (aliveEnemies === 0) {
+        if (this.spawnQueue.length > 0) {
+          this.reinforceTimer -= dt;
+          if (this.reinforceTimer <= 0) {
+            const next = this.spawnQueue.shift();
+            this._spawnGroup(next);
+            this.reinforceTimer = 1.35;
+            if (this.spawnQueue.length > 0 && this.ui) this.ui.notify('Подкрепление лезет из всех дверей!', 2.2);
+          }
+        } else if (!this.bossRef) {
+          this._zoneCleared();
+        }
+      } else {
+        this.reinforceTimer = 0.85; // пауза перед выходом следующей группы, когда поле очистится
+      }
+    }
+  }
+
+  _triggerZone(idx) {
+    const zone = ZONES[idx];
+    this.currentZone = idx;
+    this.zoneState = 'fight';
+    this.goChevron.setVisible(false);
+    if (this.ui) {
+      this.ui.hideObjectiveHint();
+      this.ui.showZoneBanner(`ЗАВАРУХА ${idx + 1} / ${ZONES.length}`, zone.title, zone.sub, 3.1);
+      this.ui.notify(zone.tip, 6.2);
+      this.ui.refreshWavePips(idx, 'fight');
+    }
+    this.arena = { left: zone.left, right: zone.right, index: idx };
+    this._setBarriers(this.arena);
+    this.soundPlay('bell');
+    this.cheerTimer = 1.5;
+
+    this.spawnQueue = zone.groups.map((g) => g.slice());
+    const first = this.spawnQueue.shift();
+    this._spawnGroup(first);
+    this.reinforceTimer = 1.2;
+    if (idx === 4 && this.ui && this.ui.sound) this.ui.sound.setMode('boss');
+  }
+
+  _spawnGroup(types) {
+    const arena = this.arena || { left: 120, right: 1050 };
+    const p = this.player;
+    for (let i = 0; i < types.length; i++) {
+      const type = types[i];
+      // Позиция не ближе 235px к игроку
+      let x = arena.left + 110 + (i / Math.max(1, types.length - 1 || 1)) * (arena.right - arena.left - 220);
+      if (types.length === 1) x = (p && p.x < (arena.left + arena.right) / 2) ? arena.right - 170 : arena.left + 170;
+      for (let tries = 0; tries < 6 && p && Math.abs(x - p.x) < 235; tries++) {
+        x = arena.left + 90 + this.rng.next() * (arena.right - arena.left - 180);
+      }
+      x = Math.max(arena.left + 70, Math.min(arena.right - 70, x));
+      const y = this.rng.range(WORLD.minY + 14, WORLD.maxY - 12);
+      const face = p && p.x < x ? -1 : 1;
+      const f = this._spawnFighter({ enemyType: type, x, y, z: 370 + i * 30, facing: face });
+      f.setState('spawn', 2);
+      f.vz = -60;
+    }
+    this.soundPlay('bleat', { scale: 0.85, dur: 0.35 });
+  }
+
+  _zoneCleared() {
+    if (this.zoneState !== 'fight') return;
+    const idx = this.currentZone;
+    this.zoneState = 'roam';
+    this.arena = null;
+    this._setBarriers(null);
+    this.cheerTimer = 4.5;
+    const bonus = Math.round(400 * (idx + 1) * this.difficulty.scoreMult);
+    this.addScore(bonus);
+    this.soundPlay('bell');
+    this.soundPlay('victory');
+
+    // Бармен подбрасывает награду за зачистку
+    const cx = (ZONES[idx].left + ZONES[idx].right) * 0.5;
+    this.pickups.spawn('ale', Math.min(this.player.x + 90, ZONES[idx].right - 80), 560, false);
+    if (idx === 1 || idx === 3) this.pickups.spawn('cheese', Math.min(this.player.x + 145, ZONES[idx].right - 60), 595, false);
+    if (idx === 3) this.pickups.spawn('cleaver', Math.min(this.player.x + 60, ZONES[idx].right - 50), 520, false);
+
+    if (this.ui) {
+      this.ui.showZoneBanner('ЗАЛ ЧИСТ!', `+${bonus} очков`, idx === 3 ? 'Перед бароном бармен даёт сыр, эль и тесак!' : 'Передохни, подбери угощение и иди дальше →', 2.6);
+      this.ui.refreshWavePips(idx, 'cleared');
+    }
+  }
+
+  // ================= БОЕВАЯ СИСТЕМА =================
+  findNearestOpponent(fighter, maxDist = 500) {
+    let best = null, bestD = maxDist * maxDist;
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (f === fighter || f.dead || f.team === fighter.team || f.state === 'down') continue;
+      const dx = f.x - fighter.x, dy = (f.y - fighter.y) * 1.8;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD) { bestD = d2; best = f; }
+    }
+    return best;
+  }
+
+  meleeSweep(attacker, a) {
+    const cx = a.bothSides ? attacker.x : attacker.x + attacker.facing * (a.reach || 108) * 0.48;
+    const cy = attacker.y;
+    const rx = a.bothSides ? (a.reach || 160) : (a.rx || (a.reach || 108) * 0.66);
+    const ry = a.ry || 44;
+    let hits = 0;
+    let impactX = cx, impactY = cy;
+
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (f === attacker || f.dead || f.team === attacker.team) continue;
+      if (f.state === 'down' || f.state === 'getup') continue;
+      if (attacker.swingHits.has(f.id)) continue;
+      const ex = (f.x - cx) / rx, ey = (f.y - cy) / ry;
+      if (ex * ex + ey * ey > 1) continue;
+      if (Math.abs(f.z - Math.max(0, attacker.z * 0.65)) > 118) continue;
+
+      attacker.swingHits.add(f.id);
+      const dirX = a.radial ? (f.x >= attacker.x ? 1 : -1) : attacker.facing;
+      const ok = f.takeDamage(a.dmg, {
+        attacker, dirX, kb: a.kb || 180, vz: a.vz || 0, kd: Boolean(a.kd),
+        heavy: Boolean(a.heavy), breakArmor: Boolean(a.breakArmor), fromSpecial: Boolean(a.fromSpecial),
+      });
+      if (ok) { hits++; impactX = f.x; impactY = f.y; }
+    }
+
+    // Бьём мебель тем же взмахом (id предметов кладём со знаком минус в общий набор взмаха)
+    for (let i = 0; i < this.props.length; i++) {
+      const pr = this.props[i];
+      if (pr.dead || pr.destroyed) continue;
+      if (attacker.swingHits.has(-pr.id)) continue;
+      if (attacker.z > 85) continue;
+      if (Math.abs(pr.x - cx) < rx + pr.rx * 0.62 && Math.abs(pr.y - cy) < ry + pr.ry) {
+        attacker.swingHits.add(-pr.id);
+        pr.takeDamage(a.dmg * (a.heavy ? 1.35 : 1.05), attacker.facing);
+        hits++;
       }
     }
 
-    if (fighter.isBoss) {
-      this.boss = null;
-      this.soundPlay('victory');
-      this.bleatSound('boss', 1.5);
-      this.addShake(1.0);
-      this.flashScreen(0xffd166, 0.5, 450);
-      this.particles.burst('confetti', fighter.x, fighter.y - 120, 90, { spread: 380, up: 420 });
-      this.slowmo(0.25, 1.6, true);
-      // Boss death clears remaining minions (they flee / collapse)
-      for (const f of this.aliveEnemies.slice()) {
-        if (f !== fighter) f.fleeAndCollapse();
+    // Игрок может разбить летящую в него бутылку ударом!
+    if (attacker.team === 0) {
+      const projs = this.projectiles.items;
+      for (let i = 0; i < projs.length; i++) {
+        const p = projs[i];
+        if (!p.active || p.fromPlayer) continue;
+        if (Math.abs(p.x - cx) < rx + 12 && Math.abs(p.y - cy) < ry + 10 && p.z > attacker.z - 20 && p.z < attacker.z + 190) {
+          this.projectiles.deactivate(p);
+          this.particles.burst('glass', p.x, p.y, Math.max(30, p.z), 14, 1);
+          this.soundPlay('glass');
+          this.ftexts.show(p.x, p.y - p.z - 40, 'ОТБИТО!', '#9df5cf', 1.05, 0.85);
+          this.addScore(40);
+          if (this.player) this.player.rage = Math.min(100, this.player.rage + 5);
+          hits++;
+        }
       }
-      if (this.zoneIndex >= ZONES.length - 1 && this.zoneState === 'fighting') {
-        this.zoneState = 'victory-pending';
-        this.endTimer = { t: 2.6, real: true, fn: () => this._finishVictory() };
-      }
-    } else {
-      this.soundPlay('bodyfall');
-      this.bleatSound('enemy', 1.1);
     }
 
-    // Drop equipped weapon
-    if (fighter.weapon) {
-      this.pickups.spawnWeapon(fighter.x, fighter.y, fighter.weapon.key, fighter.weapon.durability);
+    if (hits > 0) {
+      this.hitstop(a.heavy ? 0.068 : 0.034);
+      this.shake(a.heavy ? 9 : 4.5);
+    } else if (a.heavy) {
+      this.shake(2.5);
+    }
+    return hits;
+  }
+
+  onPlayerHitLanded(victim, dmg, heavy) {
+    this.combo += 1;
+    this.comboTimer = 2.7;
+    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+    const mult = 1 + Math.min(this.combo, 40) * 0.05;
+    this.addScore(Math.round(dmg * 5 * mult * this.difficulty.scoreMult));
+    if (this.combo === 8 || this.combo === 16 || this.combo === 30) {
+      this.cheerTimer = 3;
+      this.comicWord(victim.x, victim.y - 210, this.combo >= 30 ? 'ЛЕГЕНДА «КОЗЛА»!' : 'ПУБЛИКА РЕВЁТ!', '#ffe27a', 1.15);
+      this.soundPlay('bleat', { scale: 1.2, dur: 0.4 });
+    }
+  }
+
+  onPlayerDamaged(dmg, src) {
+    this.damageTaken += dmg;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.shake(10);
+    this.flashScreen(0.2, '#d92f1d');
+    if (this.ui) this.ui.pulseHpDamage();
+  }
+
+  onPlayerSpecial(player) {
+    this.cheerTimer = 3;
+    this.comicWord(player.x, player.y - 215, player.specialName.toUpperCase(), '#ffd34d', 1.15);
+    if (this.ui) this.ui.toastOnceSpecial && this.ui.toastOnceSpecial();
+  }
+
+  onFighterKilled(fighter, src) {
+    this.particles.burst('foam', fighter.x, fighter.y, 70, 18, 1.2);
+    if (fighter.isPlayer) {
+      if (this.defeatTriggered) return;
+      this.defeatTriggered = true;
+      this.slowMoTimer = 1.1;
+      this.soundPlay('defeat');
+      this.timers.push({ t: 1.45, real: true, fn: () => this._finishGameOver() });
+      return;
+    }
+
+    this.kills += 1;
+    const pts = Math.round((fighter.scoreValue || 150) * (1 + Math.min(this.combo, 30) * 0.04) * this.difficulty.scoreMult);
+    this.addScore(pts);
+    this.ftexts.show(fighter.x, fighter.y - 195, `+${pts}`, '#ffe27a', 1.1, 1.0);
+    this.soundPlay('bleat', { scale: this.bossScale(fighter), dur: 0.6, vol: 0.22 });
+    this.cheerTimer = 3.5;
+    this.hitstop(0.09);
+    this.shake(11);
+
+    if (fighter.boss && !this.victoryTriggered) {
+      this.bossRef = null;
+      if (this.ui) this.ui.hideBossBar();
+      this._triggerVictory();
+    }
+  }
+
+  bossScale(f) { return f.boss ? 0.55 : 0.9; }
+
+  _triggerVictory() {
+    this.victoryTriggered = true;
+    this.zoneState = 'cleared';
+    this.arena = null;
+    this._setBarriers(null);
+    this.goChevron.setVisible(false);
+    this.slowMoTimer = 1.6;
+    this.soundPlay('victory');
+    this.soundPlay('bell');
+    this.cheerTimer = 20;
+    this.flashScreen(0.4, '#fff1b8');
+    if (this.ui) {
+      this.ui.showZoneBanner('БАРОН ПОВЕРЖЕН!', '«Козёл» теперь твой!', 'Публикуй тост и поднимай кружку!', 3.5);
+      this.ui.refreshWavePips(4, 'done');
+    }
+    // Оставшиеся козлы разбегаются!
+    for (const f of this.fighters) {
+      if (!f.isPlayer && !f.dead) f.flee = true;
+    }
+    if (this.player) {
+      this.player.hp = Math.max(1, this.player.hp);
+      this.player.setState('cheer', 99);
+    }
+    // Залпы конфетти за время замедления
+    for (let i = 0; i < 7; i++) {
+      this.timers.push({
+        t: 0.15 + i * 0.22, real: true,
+        fn: () => {
+          const cx = this.camX - 380 + this.rng.next() * 760;
+          this.particles.burst('confetti', cx, 560, 120, 34, 1.4);
+        },
+      });
+    }
+    this.timers.push({ t: 2.05, real: true, fn: () => this._finishVictory() });
+  }
+
+  _finishVictory() {
+    this.mode = 'victory';
+    this.timeScale = 1;
+    const save = this.ui ? this.ui.save : null;
+    let isRecord = false;
+    if (save) {
+      if (this.score > save.bestScore) { save.bestScore = this.score; isRecord = true; }
+      if (this.maxCombo > save.bestCombo) save.bestCombo = this.maxCombo;
+      save.wins = (save.wins || 0) + 1;
+      if (this.ui.saveNow) this.ui.saveNow();
+    }
+    if (this.ui) {
+      if (this.ui.sound) this.ui.sound.setMode('menu');
+      this.ui.showEndScreen(true, this._buildEndStats(), isRecord);
     }
   }
 
   _finishGameOver() {
-    if (this.mode !== 'playing') return;
     this.mode = 'gameover';
     this.timeScale = 1;
-    saveRecord({ score: this.score, zone: this.zoneIndex, zoneName: this.zoneDef.name, victory: false, styleKey: this.styleKey, kills: this.kills });
-    this.events.emit('gameover', {
-      score: this.score, kills: this.kills, maxCombo: this.maxCombo, breaks: this.breaks,
-      zoneIndex: this.zoneIndex, zoneName: this.zoneDef.name, victory: false, runTime: this.runTime,
-      canRevive: true,
-    });
+    let isRecord = false;
+    const save = this.ui ? this.ui.save : null;
+    if (save) {
+      if (this.score > save.bestScore) { save.bestScore = this.score; isRecord = true; }
+      if (this.maxCombo > save.bestCombo) save.bestCombo = this.maxCombo;
+      if (this.ui.saveNow) this.ui.saveNow();
+    }
+    if (this.ui) {
+      if (this.ui.sound) this.ui.sound.setMode('menu');
+      this.ui.showEndScreen(false, this._buildEndStats(), isRecord);
+    }
   }
 
-  _triggerVictory() {
-    if (this.zoneState !== 'fighting') return;
-    this.zoneState = 'victory-pending';
-    this.endTimer = { t: 2.2, real: true, fn: () => this._finishVictory() };
-    this.slowmo(0.3, 1.4, true);
+  _buildEndStats() {
+    const rank = this._calcRank();
+    return {
+      score: Math.round(this.score),
+      best: this.ui ? this.ui.save.bestScore : this.score,
+      maxCombo: this.maxCombo,
+      kills: this.kills,
+      zone: this.currentZone + 1,
+      zonesTotal: ZONES.length,
+      timeSec: Math.round(this.runTime),
+      revives: this.revives,
+      rank,
+      difficulty: this.difficulty.label,
+    };
   }
 
-  _finishVictory() {
-    if (this.mode !== 'playing') return;
-    this.mode = 'victory';
-    this.timeScale = 1;
-    // Clean up any leftover projectiles so victory tableau is calm
+  _calcRank() {
+    if (this.defeatTriggered && this.mode !== 'victory' && !this.victoryTriggered) return '—';
+    if (!this.victoryTriggered) return 'D';
+    if (this.revives === 0 && this.damageTaken < 140 && this.runTime < 360) return 'S';
+    if (this.revives <= 1 && this.kills >= 20) return 'A';
+    return 'B';
+  }
+
+  reviveOnCurrentZone() {
+    if (!this.player || !this.defeatTriggered) return false;
+    const idx = Math.max(0, this.currentZone);
+    // Убираем оставшихся врагов без наград, чтобы начать зону честно заново
+    for (let i = this.fighters.length - 1; i >= 0; i--) {
+      const f = this.fighters[i];
+      if (!f.isPlayer) { f.destroy(); this.fighters.splice(i, 1); }
+    }
     this.projectiles.clear();
-    this.bottleRain = null;
-    saveRecord({ score: this.score, zone: ZONES.length - 1, zoneName: ZONES[ZONES.length - 1].name, victory: true, styleKey: this.styleKey, kills: this.kills });
-    this.events.emit('victory', {
-      score: this.score, kills: this.kills, maxCombo: this.maxCombo, breaks: this.breaks,
-      zoneIndex: ZONES.length - 1, zoneName: ZONES[ZONES.length - 1].name, victory: true, runTime: this.runTime,
-    });
-  }
+    this.shockwaves.clear();
+    this.puddles.clear();
+    for (const r of this.rainSlots) { r.active = false; r.img.setVisible(false); }
+    this.timers = this.timers.filter((t) => !t.gameOverOnly);
 
-  _onPropDamaged(prop, result, attacker) {
-    if (!prop || !result) return;
-    if (result.broken) {
-      this.breaks++;
-      this.addShake(prop.kind === 'barrel' ? 0.5 : 0.28);
-      this.soundPlay(prop.kind === 'barrel' || prop.kind === 'powder' ? 'woodbreak' : (prop.kind === 'bottle' || prop.kind === 'mug' ? 'glass' : 'woodbreak'));
-      if (prop.kind === 'bottle' || prop.kind === 'mug') this.soundPlay('glass');
-      this.particles.burst(prop.kind === 'bottle' || prop.kind === 'mug' ? 'glass' : 'wood', prop.x, prop.y - 30, 18, { spread: 220, up: 220 });
-      if (attacker && attacker.isPlayer) this.score += 30;
-      if (prop.kind === 'table') this.bleatSound('enemy', 0.5);
-      // Chance to drop food or weapon from broken furniture
-      if (prop.loot) {
-        if (prop.loot === 'weapon') {
-          this.pickups.spawnWeapon(prop.x, prop.y, prop.weaponKey || pick(['bottle', 'mug', 'stool', 'pan']), 100);
-        } else if (prop.loot === 'food') {
-          this.pickups.spawn(prop.x, prop.y, pick(['ale', 'meat']));
-        }
-      } else if (prop.kind === 'barrel' && chance(0.55)) {
-        this.pickups.spawn(prop.x, prop.y, 'ale');
-      }
-      // Shattering bottles leave glass shards & ale puddle
-      if (prop.kind === 'bottle') {
-        this.puddles.add(prop.x, prop.y, 'ale', 55);
-      }
-    } else if (result.hit) {
-      this.soundPlay('hitwood');
+    this.defeatTriggered = false;
+    this.victoryTriggered = false;
+    this.timeScale = 1;
+    this.slowMoTimer = 0;
+    this.revives += 1;
+    this.score = Math.floor(this.score * 0.85);
+
+    const zone = ZONES[idx];
+    const arena = { left: zone.left, right: zone.right, index: idx };
+    this.arena = arena;
+    this._setBarriers(arena);
+    this.player.dead = false;
+    this.player.flee = false;
+    this.player.hp = this.player.maxHp;
+    this.player.stamina = 100;
+    this.player.rage = Math.max(50, this.player.rage * 0.5);
+    this.player.x = arena.left + 150;
+    this.player.y = 555;
+    this.player.z = 0; this.player.vz = 0; this.player.kx = 0; this.player.ky = 0;
+    this.player.iframe = 2.0;
+    this.player.facing = 1;
+    this.player.setState('idle', 0);
+    this.player.rig.setAlpha(1);
+
+    this.zoneState = 'fight';
+    this.bossRef = null;
+    if (this.ui) this.ui.hideBossBar();
+    this.spawnQueue = zone.groups.map((g) => g.slice());
+    const first = this.spawnQueue.shift();
+    this._spawnGroup(first);
+    this.mode = 'playing';
+    this.pickups.spawn('ale', this.player.x + 90, 590, false);
+    this.cheerTimer = 2;
+    if (idx === 4 && this.ui && this.ui.sound) this.ui.sound.setMode('boss');
+    else if (this.ui && this.ui.sound) this.ui.sound.setMode('combat');
+    if (this.ui) {
+      this.ui.refreshWavePips(idx, 'fight');
+      this.ui.notify('Ещё кружка! Зона начинается заново — дерзай!', 3.5);
     }
+    return true;
   }
 
-  onWeaponPicked(prop, by) {
-    this.soundPlay('pickup');
-    if (by && by.isPlayer) this.floatText.show(by.x, by.y - 170, prop.def.name, { color: '#ffe8a3', size: 22 });
-  }
-
-  // Explosion of powder barrel: chain damage + chain-ignition of nearby barrels
-  detonateBarrel(prop, source = null) {
-    const x = prop.x, y = prop.y;
-    const R = 235;
-    this.soundPlay('explosion');
-    this.bleatSound('goat', 0.9);
-    this.addShake(1.0);
-    this.flashScreen(0xff9f43, 0.42, 280);
-    this.hitstop(0.09);
-    this.particles.burst('fire', x, y - 35, 55, { spread: 420, up: 420, life: 0.9 });
-    this.particles.burst('smoke', x, y - 40, 26, { spread: 180, up: 170, life: 1.6 });
-    this.particles.burst('wood', x, y - 30, 26, { spread: 340, up: 340, life: 1.3 });
-    this.shockwaves.spawn(x, y, { color: 0xff922b, maxR: 300, duration: 0.45, ring: true });
-    // Scorch mark
-    const scorch = this.add.image(x, y, 'scorch').setAlpha(0.65);
-    this.decalLayer.add(scorch);
-    this.tweens.add({ targets: scorch, alpha: 0, delay: 9000, duration: 4000, onComplete: () => scorch.destroy() });
-
-    // Damage fighters in blast radius (player takes reduced self-damage from own chain)
-    const list = this.allFighters.slice();
-    for (const f of list) {
-      if (f.dead || f.markForRemoval) continue;
-      const dx = f.x - x, dy = (f.y - y) * 1.6;
-      const dist = Math.hypot(dx, dy);
-      if (dist > R) continue;
-      const falloff = 1 - (dist / R) * 0.55;
-      const dmg = Math.round(68 * falloff * (f.isPlayer ? 0.55 : 1));
-      f.takeDamage(dmg, source || prop, {
-        knockX: 520 * falloff + 160, launchZ: 430 * falloff + 90,
-        dir: dx === 0 ? 1 : Math.sign(dx), stun: 0.9, tag: 'explosion', unblockable: true,
-      });
-      if (f.isPlayer) this.bleatSound('player', 1.2);
-    }
-
-    // Chain other powder barrels and break furniture
-    const near = this.props.queryRadius(x, y, 250);
-    for (const other of near) {
-      if (other === prop || other.dead) continue;
-      if (other.kind === 'powder') {
-        // Chain ignite with small delay so the chain is visible
-        other.igniteChain(rand(0.12, 0.28), source);
-      } else {
-        other.takeDamage(90, x, source, 'explosion');
-        this._onPropDamaged(other, { hit: true, broken: other.dead }, source);
-      }
-    }
-    // Breakable props pushed hard
-    this.props.shakeAll(x, y, 240);
-  }
-
-  // ---------------------------------------------------------------- hazards
-
-  startBottleRain(duration = 9) {
-    this.bottleRain = { time: duration, tick: 0, warn: [] };
-    this.floatText.show(this.camFocusX, 250, 'БУТЫЛОЧНЫЙ ДОЖДЬ!', { color: '#ff922b', size: 34, life: 2.2 });
-  }
-
-  _updateRain(dt) {
-    const br = this.bottleRain;
-    if (!br) return;
-    br.time -= dt;
-    br.tick -= dt;
-    if (br.tick <= 0) {
-      br.tick = rand(0.42, 0.85);
-      const x = this.arena ? rand(this.arena.minX + 30, this.arena.maxX - 30) : rand(100, 1180);
-      const y = rand(GROUND.top + 12, GROUND.bottom - 10);
-      const warn = this.add.image(x, y, 'shadow').setScale(0.8).setTint(0xff5a36).setAlpha(0.6);
-      this.decalLayer.add(warn);
-      this.tweens.add({ targets: warn, alpha: 0, duration: 1500, onComplete: () => warn.destroy() });
-      this.time.delayedCall(1450, () => {
-        if (this.mode !== 'playing' || this.paused) return;
-        const proj = this.projectiles.spawnBottleFall(x, y);
-      });
-    }
-    if (br.time <= 0) this.bottleRain = null;
-  }
-
-  onProjectileStep(p, dt) {
-    // Bottle rain projectiles that hit the floor break and damage nearby fighters
-    if (p.kind === 'rain' && p.hitFloor) {
-      p.done = true;
+  // ================= СНАРЯДЫ, ВОЛНЫ, ВЗРЫВЫ =================
+  onProjectileStep(p) {
+    const projs = this.projectiles;
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (f.dead || f.state === 'down' || f.state === 'getup') continue;
+      if (p.fromPlayer ? f.team === 0 : f.team !== 0) continue;
+      if (Math.abs(f.x - p.x) > 36) continue;
+      if (Math.abs(f.y - p.y) > 30) continue;
+      const top = f.z + 178 * f.scale, bot = f.z - 8;
+      if (p.z < bot || p.z > top) continue;
+      const dirX = Math.sign(p.vx) || 1;
+      f.takeDamage(p.dmg, { attacker: p.fromPlayer ? this.player : null, dirX, kb: 270, vz: 150, kd: p.dmg >= 30, heavy: true });
+      this.particles.burst('glass', p.x, p.y, Math.max(20, p.z), 14, 1);
       this.soundPlay('glass');
-      this.particles.burst('glass', p.x, p.y - 10, 12, { spread: 170, up: 120 });
-      this.puddles.add(p.x, p.y, 'glass', 46, 4.5);
-      this.shockwaves.spawn(p.x, p.y, { color: 0x74c0fc, maxR: 75, duration: 0.25 });
-      for (const f of this.fighters.slice()) {
-        if (f.dead) continue;
-        if (Math.abs(f.x - p.x) < 72 && Math.abs(f.y - p.y) < 30) {
-          f.takeDamage(f.isPlayer ? 9 : 14, null, {
-            knockX: 150, launchZ: 80, dir: f.x >= p.x ? 1 : -1, stun: 0.35, tag: 'glass', unblockable: true,
-          });
+      return true;
+    }
+
+    // Попадание в мебель по дуге
+    if (!p.rain && p.z < 96) {
+      for (let i = 0; i < this.props.length; i++) {
+        const pr = this.props[i];
+        if (pr.dead || pr.destroyed || !pr.solid) continue;
+        if (Math.abs(pr.x - p.x) < pr.rx * 0.85 && Math.abs(pr.y - p.y) < pr.ry + 8) {
+          pr.takeDamage(p.dmg, Math.sign(p.vx) || 1);
+          this.particles.burst('glass', p.x, p.y, Math.max(20, p.z), 12, 0.9);
+          this.soundPlay('glass');
+          return true;
         }
       }
     }
+    return false;
   }
 
-  onShockwaveStep(sw, dt) {
-    // Boss shockwaves travel along ground and hit the player
-    if (!sw.hits) sw.hits = new Set();
-    for (const f of this.fighters.slice()) {
-      if (f.dead || sw.hits.has(f.id)) continue;
-      if (sw.team === f.team) continue;
-      if (f.z > 52) continue; // jump over ground shockwaves!
-      if (Math.abs(f.x - sw.x) < sw.r * 0.85 && Math.abs(f.y - sw.y) < 34) {
-        sw.hits.add(f.id);
-        f.takeDamage(sw.damage || 16, sw.owner || null, {
-          knockX: 300, launchZ: 260, dir: f.x >= sw.x ? 1 : -1, stun: 0.5, tag: 'shock', unblockable: true,
+  onProjectileGround(p) {
+    this.particles.burst('glass', p.x, p.y, 14, 13, 0.95);
+    this.soundPlay('glass');
+  }
+
+  onShockwaveStep(s) {
+    if (s.visualOnly || s.dmg <= 0) return;
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (f.dead || f.state === 'down' || f.state === 'getup') continue;
+      if (s.fromPlayer ? f.team === 0 : f.team !== 0) continue;
+      if (s.hitIds.has(f.id)) continue;
+      if (f.z > 34) continue; // ПРЫЖОК СПАСАЕТ ОТ ВОЛНЫ!
+      const ex = f.x - s.x, ey = (f.y - s.y) / 0.42;
+      const d = Math.hypot(ex, ey);
+      if (Math.abs(d - s.r) < s.band) {
+        s.hitIds.add(f.id);
+        const dirX = f.x >= s.x ? 1 : -1;
+        f.takeDamage(s.dmg, {
+          attacker: s.fromPlayer ? this.player : null, dirX, kb: s.kb, vz: 210, kd: true, heavy: true, breakArmor: true, explosion: true,
         });
       }
     }
   }
 
-  // ---------------------------------------------------------------- update
+  detonateBarrel(x, y) {
+    this.particles.burst('explosion', x, y, 42, 36, 1.45);
+    this.particles.burst('wood', x, y, 40, 22, 1.3);
+    this.soundPlay('explosion');
+    this.shake(20);
+    this.flashScreen(0.38, '#ffcf70');
+    this.hitstop(0.055);
+    this.comicWord(x, y - 175, 'БА-ДЫМ!', '#ffb84d', 1.5);
 
-  hitstop(duration) {
-    this.hitstopTimer = Math.max(this.hitstopTimer, duration);
+    // Урон по всем в зоне взрыва
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (f.dead) continue;
+      const ex = (f.x - x) / 195, ey = (f.y - y) / 92;
+      const d2 = ex * ex + ey * ey;
+      if (d2 <= 1.1) {
+        const dirX = f.x >= x ? 1 : -1;
+        f.takeDamage(f.isPlayer ? 23 : 70, {
+          attacker: null, dirX, kb: 540, vz: 370, kd: true, heavy: true, explosion: true, breakArmor: true,
+        });
+      }
+    }
+    // Цепная детонация соседних пороховых бочек (с видимым фитилём)
+    for (let i = 0; i < this.props.length; i++) {
+      const pr = this.props[i];
+      if (pr.dead || pr.destroyed || pr.kind !== 'powder') continue;
+      if (Math.hypot(pr.x - x, (pr.y - y) * 1.8) < 250) {
+        pr.ignite(0.12 + this.rng.next() * 0.14);
+      }
+    }
+    // Взрыв разбивает соседние столы и пивные бочки
+    for (let i = 0; i < this.props.length; i++) {
+      const pr = this.props[i];
+      if (pr.dead || pr.destroyed || pr.kind === 'powder') continue;
+      if (Math.hypot(pr.x - x, (pr.y - y) * 1.8) < 215) pr.takeDamage(90, pr.x >= x ? 1 : -1, 'explosion');
+    }
+    this.shockwaves.spawn(x, y, { fromPlayer: true, maxR: 220, speed: 700, dmg: 0, kb: 0, visualOnly: true });
   }
 
-  slowmo(scale, duration, real = false) {
-    this.slowmoScale = scale;
-    this.slowmoTimer = duration;
-    this.slowmoReal = real;
+  startBottleRain(tx, ty, count) {
+    const arena = this.arena || { left: 60, right: WORLD.width - 60 };
+    let placed = 0;
+    for (let i = 0; i < this.rainSlots.length && placed < count; i++) {
+      const r = this.rainSlots[i];
+      if (r.active) continue;
+      r.active = true;
+      r.timer = 0.85 + placed * 0.17;
+      r.x = placed < 2
+        ? tx + (placed === 0 ? 0 : (this.rng.chance(0.5) ? -45 : 45))
+        : tx + this.rng.range(-210, 210);
+      r.y = placed === 0 ? ty : this.rng.range(Math.max(WORLD.minY, ty - 55), Math.min(WORLD.maxY, ty + 55));
+      r.x = Math.max(arena.left + 50, Math.min(arena.right - 50, r.x));
+      r.dmg = 12;
+      r.img.setPosition(r.x, r.y);
+      r.img.setVisible(true);
+      placed++;
+    }
+    this.comicWord(this.bossRef ? this.bossRef.x : tx, (this.bossRef ? this.bossRef.y : ty) - 215, 'БУТЫЛОЧНЫЙ ДОЖДЬ!', '#ffb56b', 1.1);
   }
 
-  addShake(amount) {
-    this.shakeTrauma = Math.min(1.2, this.shakeTrauma + amount);
+  _updateRain(dt) {
+    for (let i = 0; i < this.rainSlots.length; i++) {
+      const r = this.rainSlots[i];
+      if (!r.active) continue;
+      r.timer -= dt;
+      r.img.setScale(0.58, 0.29);
+      r.img.setAlpha(0.4 + Math.sin(this.elapsed * 28 + i) * 0.3);
+      if (r.timer <= 0) {
+        r.active = false;
+        r.img.setVisible(false);
+        this.projectiles.spawn({
+          kind: 'bottle', x: r.x, y: r.y, z: 330, vx: 0, vy: 0, vz: -880,
+          grav: 0, dmg: r.dmg, fromPlayer: false, spin: 10, rain: true, life: 1.5,
+        });
+      }
+    }
   }
 
-  setPaused(flag) {
-    if (this.mode !== 'playing') { this.paused = false; return; }
-    this.paused = !!flag;
-    if (this.paused) this.clearInputs();
-  }
-
-  setHelpOpen(flag) {
-    this.helpOpen = !!flag;
-  }
-
-  update(time, deltaMs) {
-    if (!this.ready) return;
-    // FPS tracking
-    this._fpsAcc += deltaMs;
-    this._fpsFrames++;
-    if (this._fpsAcc >= 500) {
-      this.fps = Math.round((this._fpsFrames * 1000) / this._fpsAcc);
-      this._fpsAcc = 0;
-      this._fpsFrames = 0;
-    }
-
-    // Handle global edge commands (pause/mute) through UI event
-    if (this.inputSys.pressQueue.has('pause')) {
-      this.events.emit('requestpause');
-    }
-    if (this.inputSys.pressQueue.has('mute')) {
-      this.events.emit('requestmute');
-    }
-
-    const realDt = Math.min(0.05, Math.max(0, deltaMs / 1000));
-
-    if (this.paused || this.helpOpen) {
-      this.events.emit('frame', this.getProbe());
-      return;
-    }
-
-    // Slow-motion decay uses real time
-    if (this.slowmoTimer > 0) {
-      this.slowmoTimer -= realDt;
-      this.timeScale = this.slowmoScale;
-      if (this.slowmoTimer <= 0) { this.slowmoTimer = 0; this.timeScale = 1; }
-    }
-
-    // Hitstop freezes simulation briefly (visuals keep breathing)
-    if (this.hitstopTimer > 0) {
-      this.hitstopTimer -= realDt;
-      this._updateCamera(realDt);
-      this.events.emit('frame', this.getProbe());
-      return;
-    }
-
-    const dt = realDt * this.timeScale;
-    this.elapsed += dt;
-
-    // Fixed timestep accumulator for deterministic gameplay
-    this._acc = (this._acc || 0) + dt;
-    const STEP = 1 / 60;
-    let steps = 0;
-    while (this._acc >= STEP && steps < 4) {
-      this._fixedUpdate(STEP);
-      this._acc -= STEP;
-      steps++;
-      if (this.paused || this.hitstopTimer > 0) break;
-    }
-    if (steps === 4) this._acc = 0;
-
-    this._visualUpdate(dt, realDt);
-    this.events.emit('frame', this.getProbe());
-  }
-
-  _fixedUpdate(dt) {
-    const inp = this.mode === 'playing' && this.player && !this.player.dead ? this._readInput() : null;
-
-    // Update fighters
-    for (const f of this.allFighters.slice()) {
-      if (f.markForRemoval) { f.destroy(); continue; }
-      if (f === this.player && inp) f.setInput(inp);
-      else if (f !== this.player) f.setInput(null);
-      f.step(dt);
-    }
-
-    // Rebuild active list (remove dead & destroyed cleanly)
-    this.allFighters = this.allFighters.filter((f) => !f.destroyed);
-
-    // Pairwise soft body separation so fighters do not stack on one spot
+  // ================= КОЛЛИЗИИ БОЙЦОВ И СЕРВИСНЫЕ МЕТОДЫ =================
+  _resolveFighterSeparation() {
     const list = this.fighters;
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
-      if (a.dead || a.state === 'thrown') continue;
+      if (a.dead) continue;
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
-        if (b.dead || b.state === 'thrown') continue;
-        const dx = b.x - a.x, dy = (b.y - a.y) * 2.1;
-        const minD = (a.halfWidth + b.halfWidth) * 0.82;
-        const d = Math.hypot(dx, dy);
-        if (d < minD && d > 0.001) {
-          const push = (minD - d) * 0.5;
-          const nx = dx / d, ny = (dy / d) / 2.1;
-          const wa = a.isBoss ? 0.3 : 1, wb = b.isBoss ? 0.3 : 1;
-          a.x -= nx * push * wa; a.y -= ny * push * wa;
-          b.x += nx * push * wb; b.y += ny * push * wb;
+        if (b.dead) continue;
+        if (a.state === 'launched' || b.state === 'launched' || a.z > 50 || b.z > 50) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const rx = 44 * (a.scale + b.scale) * 0.5, ry = 18;
+        const nx = dx / rx, ny = dy / ry;
+        const d2 = nx * nx + ny * ny;
+        if (d2 < 1 && d2 > 0.0001) {
+          const d = Math.sqrt(d2);
+          const push = (1 - d) * 0.5;
+          const px = (nx / d) * rx * push, py = (ny / d) * ry * push;
+          if (a.state !== 'dash' && a.state !== 'charge') { a.x -= px; a.y -= py * 0.5; }
+          if (b.state !== 'dash' && b.state !== 'charge') { b.x += px; b.y += py * 0.5; }
         }
       }
     }
+  }
 
-    // Arena bounds clamping
-    if (this.arena && (this.mode === 'playing')) {
-      for (const f of this.fighters) {
-        if (f.dead) continue;
-        const pad = f.isBoss ? 34 : 20;
-        f.x = clamp(f.x, this.arena.minX + pad, this.arena.maxX - pad);
-        f.y = clamp(f.y, GROUND.top, GROUND.bottom);
+  tryApplyPickup(type, x, y) {
+    const p = this.player;
+    if (!p || p.dead) return false;
+    if (type === 'ale' || type === 'cheese') {
+      if (p.hp >= p.maxHp) return false;
+      const heal = type === 'ale' ? 30 : 55;
+      const actual = Math.min(heal, p.maxHp - p.hp);
+      p.hp = Math.min(p.maxHp, p.hp + heal);
+      this.soundPlay('heal');
+      this.particles.burst('foam', p.x, p.y, 80, 14, 1);
+      this.ftexts.show(p.x, p.y - 175, `+${actual} ЗДОРОВЬЯ`, '#8ef08a', 0.95, 1.0);
+      this.addScore(20);
+      return true;
+    }
+    if (!p.weapon) {
+      p.giveWeapon(type);
+      this.soundPlay('pickup');
+      this.ftexts.show(p.x, p.y - 178, `+ ${typeName(type)}`, '#a8f0e4', 0.88, 0.95);
+      return true;
+    }
+    return false;
+  }
+
+  onBossPhase(phase, boss) {
+    if (this.ui) {
+      this.ui.showZoneBanner(`ФАЗА ${phase}`, phase === 2 ? 'Барон в ярости!' : 'Последний рев барона!', phase === 2 ? 'Он зовёт подмогу и сыплет бутылками!' : 'Держи удар — сейчас самое жарко!', 2.8);
+    }
+    this.spawnBossMinions(phase);
+  }
+
+  spawnBossMinions(phase) {
+    if (!this.arena) return;
+    let aliveMinions = 0;
+    for (const f of this.fighters) if (!f.isPlayer && !f.dead && !f.boss) aliveMinions++;
+    const toSpawn = Math.min(2, 4 - aliveMinions);
+    const types = phase === 2 ? ['drunk', 'charger'] : ['drunk', 'chef'];
+    for (let i = 0; i < toSpawn; i++) {
+      const side = i === 0 ? -1 : 1;
+      const x = side < 0 ? this.arena.left + 100 : this.arena.right - 100;
+      const f = this._spawnFighter({ enemyType: types[i], x, y: this.rng.range(465, 615), z: 340, facing: -side });
+      f.setState('spawn', 2);
+    }
+  }
+
+  countChargingEnemies() {
+    let n = 0;
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (!f.dead && (f.state === 'charge' || f.state === 'chargePrep')) n++;
+    }
+    return n;
+  }
+
+  addScore(n) { this.score = (this.score || 0) + n; }
+  shake(amt) { this.shakeAmt = Math.min(28, Math.max(this.shakeAmt, amt)); }
+  hitstop(sec) { this.hitstopTimer = Math.max(this.hitstopTimer, sec); }
+
+  flashScreen(alpha, color = '#fff2d0') {
+    const el = document.getElementById('screen-flash');
+    if (!el) return;
+    el.style.background = color;
+    el.style.opacity = String(alpha);
+    clearTimeout(this._flashTO);
+    this._flashTO = setTimeout(() => { el.style.opacity = '0'; }, 55);
+  }
+
+  comicWord(x, y, word, color = '#ffe27a', scale = 1.35) {
+    this.ftexts.show(x, y - 10, word, color, scale, 1.0);
+  }
+
+  notifyPlayer(text) {
+    if (this.toastCooldown > 0) return;
+    this.toastCooldown = 1.6;
+    if (this.ui) this.ui.notify(text, 2.0);
+  }
+
+  soundPlay(name, opts) {
+    if (this.ui && this.ui.sound) this.ui.sound.play(name, opts);
+  }
+
+  bleatSound(scale = 1, dur = 0.35, vol = 0.16) {
+    if (this.ui && this.ui.sound) this.ui.sound.bleat(scale, dur, vol);
+  }
+
+  // ================= ЦИКЛ ОБНОВЛЕНИЯ =================
+  update(time, delta) {
+    if (!this.cam) return;
+    const dtReal = Math.min(0.1, Math.max(0, (delta || 16.67) / 1000));
+    this.realElapsed += dtReal;
+
+    this._fpsFrames++;
+    this._fpsTime += dtReal;
+    if (this._fpsTime >= 0.5) { this.fps = Math.round(this._fpsFrames / this._fpsTime); this._fpsFrames = 0; this._fpsTime = 0; }
+
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer -= dtReal;
+      this.timeScale = 0.24;
+      if (this.slowMoTimer <= 0) this.timeScale = 1;
+    }
+
+    // Мир не симулируется на паузе
+    if (this.mode !== 'paused') {
+      const scale = (this.mode === 'victory' || this.mode === 'gameover') ? 1 : this.timeScale;
+      this.accum = Math.min(0.1, this.accum + dtReal * scale);
+      let steps = 0;
+      while (this.accum >= this.fixedDt && steps < 5) {
+        this._fixedUpdate(this.fixedDt, steps === 0);
+        this.accum -= this.fixedDt;
+        steps++;
+      }
+      if (steps > 0) this.ui && this.ui.clearPresses();
+      this._updateEnvironment(dtReal * this.timeScale);
+      this.particles.update(dtReal * (this.mode === 'victory' ? 1 : this.timeScale));
+      this.ftexts.update(dtReal);
+    }
+
+    this._updateCamera(dtReal);
+
+    if (this.ui && this.ui.syncHUD) this.ui.syncHUD(this, dtReal);
+
+    if (!window.__GAME_READY__) {
+      this._readyFrames++;
+      if (this._readyFrames >= 3) window.__GAME_READY__ = true;
+    }
+  }
+
+  _fixedUpdate(dt, firstStep) {
+    this.toastCooldown = Math.max(0, this.toastCooldown - dt);
+
+    // Таймеры на реальном времени (переходы победы/поражения не зависят от slow-mo)
+    for (let i = this.timers.length - 1; i >= 0; i--) {
+      const t = this.timers[i];
+      // Таймеры переходов считаются по реальному времени, не по замедленному slow-mo
+      t.t -= t.real ? dt / Math.max(0.15, this.timeScale) : dt;
+      if (t.t <= 0) {
+        this.timers.splice(i, 1);
+        if (t.fn) t.fn();
       }
     }
 
-    // Depth sort entity layer by feet position
-    this.entityLayer.sort('y');
+    // Хит-стоп (кадр удара замерзает — классика beat 'em up)
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer -= dt;
+      return;
+    }
 
-    // Props physics & hazards
-    this.props.update(dt);
-    this.puddles.update(dt, this.fighters);
-    this.projectiles.update(dt, this);
-    this.shockwaves.update(dt, this);
-    this.pickups.update(dt, this.player);
-
-    if (this.mode === 'playing') {
-      this.runTime += dt;
+    if (this.mode === 'playing' || this.mode === 'title') {
+      this.elapsed += dt;
+      if (this.mode === 'playing' && !this.victoryTriggered && !this.defeatTriggered) this.runTime += dt;
       if (this.comboTimer > 0) {
         this.comboTimer -= dt;
         if (this.comboTimer <= 0) this.combo = 0;
       }
+      this.cheerTimer = Math.max(0, this.cheerTimer - dt);
 
-      // Timers for end transitions run on real time
-      if (this.endTimer) {
-        this.endTimer.t -= dt / Math.max(0.15, this.timeScale);
-        if (this.endTimer.t <= 0) {
-          const fn = this.endTimer.fn;
-          this.endTimer = null;
-          fn();
+      const input = firstStep ? this._readInput() : this._readNonEdgeInput();
+      for (let i = 0; i < this.fighters.length; i++) {
+        const f = this.fighters[i];
+        if (!f.destroyed) f.update(dt, f.isPlayer ? input : null);
+      }
+
+      // Уборка растворившихся трупов
+      for (let i = this.fighters.length - 1; i >= 0; i--) {
+        const f = this.fighters[i];
+        if (f.destroyed || (f.dead && f.deadTimer > 2.4)) {
+          f.destroy();
+          this.fighters.splice(i, 1);
         }
       }
 
-      if (this.player && !this.player.dead) this._updateDirector(dt);
-    } else if (this.mode === 'attract') {
-      this._updateAttract(dt);
-    }
-  }
+      this._resolveFighterSeparation();
+      this._updateDirector(dt);
+      this.projectiles.update(dt);
+      this.shockwaves.update(dt);
+      this.pickups.update(dt);
+      this.puddles.update(dt);
+      this._updateRain(dt);
 
-  _updateAttract(dt) {
-    this.attractTimer += dt;
-    // Keep background brawl lively: respawn fighters when fewer than 3 active
-    this.attractSpawn -= dt;
-    const active = this.fighters.filter((f) => !f.dead).length;
-    if (active < 3 && this.attractSpawn <= 0) {
-      this.attractSpawn = 2.2;
-      const types = ['brawler', 'drunk', 'charger', 'brawler'];
-      const t = pick(types);
-      const side = chance(0.5) ? 1 : -1;
-      const x = side < 0 ? 90 : 1190;
-      const f = this.spawnFighter(t, { x, y: rand(470, 630), z: 0, facing: -side, team: chance(0.5) ? 0 : 1, attract: true, styleKey: t === 'drunk' ? 'drunk' : undefined });
-      f.attract = true;
-    }
-    // Periodically smash a chair in the background for ambience
-    if (chance(dt * 0.4)) {
-      this.particles.burst('wood', rand(250, 1000), rand(420, 560), 8, { spread: 150, up: 180 });
-    }
-  }
-
-  _updateDirector(dt) {
-    const z = this.zoneDef;
-
-    // Zone clear & travel flow
-    if (this.zoneState === 'fighting') {
-      // Boss spawn delay handled here
-      if (this.pendingBoss) {
-        this.spawnTimer -= dt;
-        if (this.spawnTimer <= 0) {
-          const bt = this.pendingBoss;
-          this.pendingBoss = null;
-          const bx = clamp(this.player.x + 330, this.arena.minX + 140, this.arena.maxX - 80);
-          const boss = this.spawnFighter(bt, {
-            x: bx, y: 548, z: 0, facing: -1, isPlayer: false, team: 1,
-          });
-          boss.entryRoar = true;
-          this.boss = boss;
-          this.addShake(0.7);
-          this.bleatSound('boss', 1.4);
-          this.soundPlay('bosshorn');
-          this.floatText.show(boss.x, boss.y - 235, ENEMY_TYPES[bt].title, { color: '#ff8787', size: 32, life: 2.6 });
-          // Boss minion wave if defined
-          if (z.minions && z.minions.length) this._spawnGroup(z.minions, false);
-        }
+      for (let i = this.props.length - 1; i >= 0; i--) {
+        const pr = this.props[i];
+        pr.update(dt);
+        if (pr.destroyed) { pr.destroy(); this.props.splice(i, 1); }
       }
 
-      // Spawn next wave when current alive count drops low enough
-      const alive = this.aliveEnemies.length;
-      const pending = this.waveIndex < this.spawnQueue.length || this.pendingBoss;
-      if (pending) {
-        this.spawnTimer -= dt;
-        const threshold = z.boss ? 0 : (this.waveIndex <= 1 ? 2 : 1);
-        if ((alive <= threshold && this.spawnTimer <= -0.4) || this.spawnTimer <= -4.5) {
-          this.spawnTimer = 1.4;
-          if (!this.pendingBoss) this._spawnNextWave();
-        }
-      } else if (alive === 0 && !this.boss) {
-        // Zone cleared!
-        this.zoneState = 'cleared';
-        this.clearDelay = 0;
-        this._setBarriers(null, null);
-        const bonus = 500 + this.zoneIndex * 250;
-        this.score += bonus;
-        this.events.emit('zonecleared', { index: this.zoneIndex, bonus });
-        this.soundPlay('zoneclear');
-        this.bleatSound('player', 1);
-
-        if (this.zoneIndex >= ZONES.length - 1) {
-          this._triggerVictory();
-          return;
-        }
-
-        // Heal pickup + travel target to next tavern area
-        const nextZ = ZONES[this.zoneIndex + 1];
-        this.travelTarget = { x: nextZ.startX, y: 545, nextIndex: this.zoneIndex + 1 };
-        // Drop some recovery if player hurt
-        if (this.player.hp < this.player.maxHp * 0.8) {
-          this.pickups.spawn(this.player.x + 90, this.player.y, 'meat');
-        }
-        this.floatText.show(this.player.x, this.player.y - 195, 'ДАЛЬШЕ ПО ТАВЕРНЕ →', { color: '#8ce99a', size: 26, life: 3.2 });
+      // Музыкальная интенсивность по накалу боя
+      if (this.ui && this.ui.sound && this.mode === 'playing') {
+        let alive = 0;
+        for (const f of this.fighters) if (!f.isPlayer && !f.dead) alive++;
+        this.ui.sound.setIntensity(Math.min(1, alive * 0.22 + (this.bossRef ? 0.5 : 0)));
       }
-    } else if (this.zoneState === 'cleared' && this.travelTarget) {
-      const tx = this.travelTarget.x;
-      // Once player walks past target (or approaches it), trigger next zone
-      if (this.player.x >= tx - 40) {
-        const nextIdx = this.travelTarget.nextIndex;
-        this.travelTarget = null;
-        this.player.x = ZONES[nextIdx].minX + 90;
-        this._triggerZone(nextIdx);
-      }
-    }
-
-    // Periodic tavern hazards in certain zones (bottle rain during bar brawls)
-    if (z.hazard === 'rain' && this.zoneState === 'fighting') {
-      this.hazardTimer -= dt;
-      if (this.hazardTimer <= 0) {
-        this.hazardTimer = rand(15, 21);
-        this.startBottleRain(7.5);
+    } else if (this.mode === 'victory' || this.mode === 'gameover') {
+      this.elapsed += dt * 0.5;
+      if (this.player && !this.player.dead && this.victoryTriggered) this.player._syncVisual(dt);
+      if (this.victoryTriggered && this.rng.chance(dt * 2.5)) {
+        this.particles.burst('confetti', this.camX + this.rng.range(-400, 400), 540, 80, 18, 1);
       }
     }
   }
 
-  // ---------------------------------------------------------------- visuals (variable dt)
+  _readNonEdgeInput() {
+    const base = this.pInput;
+    const ext = this.ui ? this.ui.getAxesOnly() : { moveX: 0, moveY: 0 };
+    base.moveX = ext.moveX; base.moveY = ext.moveY;
+    base.lightPressed = false; base.heavyPressed = false; base.jumpPressed = false;
+    base.dashPressed = false; base.specialPressed = false; base.dropPressed = false;
+    return base;
+  }
 
-  _visualUpdate(dt, realDt) {
-    // Fighters sync their rig to simulation state
-    for (const f of this.allFighters) f.syncVisual(dt);
+  // ================= ОКРУЖЕНИЕ И КАМЕРА =================
+  _updateEnvironment(dt) {
+    const e = this.elapsed;
+    // Люстры и свечи
+    for (const c of this.chandeliers) {
+      c.ch.setRotation(Math.sin(e * 0.85 + c.phase) * 0.04);
+      c.gl.setAlpha(0.3 + Math.sin(e * 9 + c.phase) * 0.06);
+      c.gl.setPosition(c.ch.x + Math.sin(e * 0.85 + c.phase) * 16, c.gl.y);
+    }
+    // Вывеска
+    if (this.mainSign) this.mainSign.setRotation(Math.sin(e * 0.75) * 0.022);
 
-    // Spectators & ambient animation
-    const t = this.elapsed;
-    for (const s of this._spectators) {
-      s.phase += dt;
-      if (s.excited > 0) s.excited -= dt;
-      const excited = s.excited > 0 || this.mode === 'playing' && this.combo >= 5;
-      s.rig.stepVisual(dt, {
-        state: excited ? 'cheer' : 'idle',
-        time: s.phase * (excited ? 2.2 : 1),
-        facing: s.baseX > 600 ? -1 : 1,
-        walkSpeed: 0,
+    // Окна — лунные лучи
+    for (const w of this.windows) w.beam.setAlpha(0.34 + Math.sin(e * 0.7 + w.phase) * 0.08);
+
+    // Огонь в каминах и искры
+    for (const f of this.fires) {
+      const flick = Math.sin(e * 13 + f.phase) * 0.12 + Math.sin(e * 23 + f.phase * 2) * 0.08;
+      f.glow.setAlpha(0.42 + flick);
+      f.glow.setScale(2.3 + flick * 0.6);
+      for (let k = 0; k < f.flames.length; k++) {
+        const fl = f.flames[k];
+        const s = 0.85 + Math.sin(e * (16 + k * 3) + f.phase + k) * 0.18;
+        fl.setScale(0.85 + k * 0.12 + flick * 0.3, s * (k === 1 ? 1.15 : 0.95));
+        fl.setRotation(Math.sin(e * 9 + k) * 0.12);
+      }
+      if (this.rng.chance(dt * 9)) {
+        this.particles.emit(f.x + this.rng.range(-55, 55), 405, 55, this.rng.range(-20, 20), 0, this.rng.range(60, 140),
+          { tex: 'fx-dot', life: this.rng.range(0.8, 1.5), grav: -90, drag: 0.2, s0: 0.35, s1: 0.05, add: true });
+      }
+    }
+
+    // Зрители болеют
+    for (const sp of this.spectators) {
+      const cheering = this.cheerTimer > 0 || this.mode === 'victory';
+      sp.rig.update(dt, {
+        state: cheering ? 'cheer' : 'idle', t: e, dur: 1, speedRatio: 0,
+        facing: sp.rig.facing, z: 0, x: sp.x, y: sp.baseY, weapon: 'mug', comboStep: 0,
+        rageFull: false, auraLevel: 0, elapsed: e, landSquash: 0, flash: false, alert: false, alpha: 1,
       });
+      sp.rig.root.setDepth(386);
+      sp.rig.weaponImg.setScale(0.85);
     }
 
-    // Lamp sway + fire flicker
-    for (const l of this.lamps) {
-      const sw = Math.sin(t * 1.3 + l.phase) * 0.035;
-      l.lamp.setRotation(sw);
-      l.glow.setAlpha(0.28 + Math.sin(t * 7.3 + l.phase) * 0.03);
-    }
-    for (const f of this._fires) {
-      f.phase += dt;
-      const idx = Math.floor(f.phase * 12) % 3;
-      f.img.setTexture(`flame-${idx}`);
-      f.img.setScale(0.6 + Math.sin(f.phase * 23) * 0.05, 0.62 + Math.cos(f.phase * 17) * 0.07);
-    }
-
-    // Particles & floating text step in real-ish time (scaled by slow-mo for drama)
-    this.particles.update(dt);
-    this.floatText.update(dt);
-
-    // Camera follow + shake
-    this._updateCamera(realDt);
-  }
-
-  _updateCamera(realDt) {
-    let targetX = VIEW.width / 2;
-    if (this.player && this.mode !== 'attract') {
-      const minX = this.arena ? Math.min(this.arena.minX, 40) : 0;
-      const maxX = this.arena ? Math.max(this.arena.maxX, VIEW.width - 40) : VIEW.width;
-      targetX = clamp(this.player.x + this.player.facing * 80, minX + 300, maxX - 300);
-      // Blend slightly with average enemy position to frame action
-      const enemies = this.aliveEnemies;
-      if (enemies.length) {
-        let sum = 0;
-        for (const e of enemies) sum += e.x;
-        targetX = targetX * 0.75 + (sum / enemies.length) * 0.25;
+    // Бармен за стойкой: полирует кружку или прячется от драки
+    if (this.bartenderRig) {
+      const hide = this.arena && this.player && this.player.x < 850 && !this.isAttract;
+      this.bartenderRig.update(dt, {
+        state: 'idle', t: 0, dur: 1, speedRatio: 0, facing: 1, z: 0,
+        x: 365, y: hide ? 452 : 398, weapon: null, comboStep: 0,
+        rageFull: false, auraLevel: 0, elapsed: e, landSquash: 0, flash: false, alert: false, alpha: 1,
+      });
+      this.bartenderRig.root.setDepth(391);
+      const wi = this.bartenderRig.weaponImg;
+      if (!hide) {
+        wi.setTexture('wpn-mug');
+        wi.setVisible(true);
+        wi.setOrigin(0.5, 0.5);
+        wi.setScale(0.6);
+        wi.setPosition(6, 2);
+      } else {
+        wi.setVisible(false);
       }
-      targetX = clamp(targetX, 560, 720);
-    } else {
-      targetX = 640 + Math.sin(this.elapsed * 0.22) * 90;
     }
 
-    this.camFocusX += (targetX - this.camFocusX) * Math.min(1, realDt * 4.5);
-
-    this.shakeTrauma = Math.max(0, this.shakeTrauma - realDt * 2.4);
-    const mag = this.shakeTrauma * this.shakeTrauma * CAMERA.maxShake;
-    const sx = rand(-1, 1) * mag;
-    const sy = rand(-1, 1) * mag * 0.7;
-
-    const shiftX = (VIEW.width / 2 - this.camFocusX) + sx;
-    const shiftY = sy;
-
-    // Parallax: far wall moves less than foreground
-    this.hall.x = shiftX * 0.92;
-    this.decalLayer.x = shiftX;
-    this.entityLayer.x = shiftX;
-    this.fxLayer.x = shiftX;
-    this.bgFar.x = shiftX * 0.08;
-    this.foreLayer.x = shiftX * 1.06;
-
-    for (const s of this._spectators) {
-      s.rig.root.setPosition(s.baseX + this.hall.x - shiftX * 0.92 + s.baseX * 0, s.baseY);
+    // Воздушная пыльца в лучах света вокруг камеры
+    if (this.rng.chance(dt * 8)) {
+      this.particles.emit(this.camX + this.rng.range(-500, 500), this.rng.range(460, 640), this.rng.range(60, 220),
+        this.rng.range(-12, 12), this.rng.range(-4, 4), this.rng.range(-8, 6),
+        { tex: 'fx-dot', life: 2.4, grav: 0, drag: 0, s0: 0.22, s1: 0.12, add: true });
     }
-    // Keep spectator positions consistent with hall container
-    this.entityLayer.sort('y');
   }
 
+  _onResize() {
+    const w = this.scale.width, h = this.scale.height;
+    if (!w || !h || !this.cam) return;
+    this.cam.setSize(w, h);
+    const aspect = w / h;
+    let zoom;
+    if (aspect < 0.95 || w < 620) {
+      zoom = Math.max(0.36, Math.min(0.85, w / 800));
+      this.camBaseY = 548;
+    } else {
+      zoom = Math.max(0.5, Math.min(1.65, Math.min(w / 1200, h / 670)));
+      this.camBaseY = 492;
+    }
+    this.cam.setZoom(zoom);
+    this.isPortraitView = aspect < 0.95 || w < 620;
+  }
+
+  _updateCamera(dtReal) {
+    const cam = this.cam;
+    const viewW = cam.width / cam.zoom;
+    const viewH = cam.height / cam.zoom;
+
+    let targetX, targetY = this.camBaseY || 492;
+    if (this.isAttract || this.mode === 'title') {
+      targetX = viewW > 1050 ? 1130 : 1120;
+      targetY = 490;
+    } else if (this.player) {
+      const p = this.player;
+      targetX = p.x + p.facing * Math.min(95, viewW * 0.08);
+      targetY = this.camBaseY + (p.y - 540) * 0.16;
+      // Во время ярости слегка подводим камеру ближе к бою
+      if (p.state === 'special') targetX = (targetX + (this.bossRef ? this.bossRef.x : p.x)) * 0.5;
+    } else {
+      targetX = 560;
+    }
+
+    // Кламп в пределы зала и активной арены
+    const minCX = viewW / 2 - 60;
+    const maxCX = WORLD.width - viewW / 2 + 60;
+    targetX = Math.max(minCX, Math.min(maxCX, targetX));
+    if (this.arena && !this.isAttract) {
+      const halfSpan = Math.min((this.arena.right - this.arena.left) * 0.5 + 120, viewW * 0.6);
+      const mid = (this.arena.left + this.arena.right) * 0.5;
+      targetX = Math.max(mid - halfSpan, Math.min(mid + halfSpan, targetX));
+    }
+
+    const k = 1 - Math.exp(-6.5 * dtReal);
+    this.camX += (targetX - this.camX) * k;
+    this.camY += (targetY - this.camY) * k;
+
+    this.shakeAmt = Math.max(0, this.shakeAmt - dtReal * 42);
+    const ox = Math.sin(this.realElapsed * 97) * this.shakeAmt;
+    const oy = Math.cos(this.realElapsed * 113) * this.shakeAmt * 0.65;
+    cam.setScroll(this.camX - viewW / 2 + ox, this.camY - viewH / 2 + oy);
+  }
+
+  // Отладочный снимок для проверок (без видимого UI)
   getProbe() {
+    let enemies = 0;
+    for (const f of this.fighters) if (!f.isPlayer && !f.dead) enemies++;
     const p = this.player;
     return {
-      ready: this.ready,
       mode: this.mode,
-      paused: this.paused,
-      helpOpen: this.helpOpen,
+      isAttract: this.isAttract,
       fps: this.fps,
-      renderer: this.game.renderer ? (this.game.renderer.type === Phaser.WEBGL ? 'webgl' : 'canvas') : 'none',
-      timeScale: Number(this.timeScale.toFixed(3)),
-      zoneIndex: this.zoneIndex,
-      zoneName: this.zoneIndex >= 0 && ZONES[this.zoneIndex] ? ZONES[this.zoneIndex].name : '',
+      renderer: this.game.renderer.type,
+      score: Math.round(this.score || 0),
+      combo: this.combo || 0,
+      maxCombo: this.maxCombo || 0,
+      zone: this.currentZone,
       zoneState: this.zoneState,
-      waveIndex: this.waveIndex || 0,
-      totalWaves: this.spawnQueue.length,
-      score: this.score,
-      kills: this.kills,
-      combo: this.combo,
-      maxCombo: this.maxCombo,
-      breaks: this.breaks,
-      enemiesAlive: this.aliveEnemies.length,
-      enemyTypes: this.aliveEnemies.map((e) => ({ type: e.type, hp: Math.round(e.hp), maxHp: e.maxHp, x: Math.round(e.x), y: Math.round(e.y), state: e.state })),
-      boss: this.boss && !this.boss.dead ? { type: this.boss.type, name: this.boss.typeDef.name, hp: Math.round(this.boss.hp), maxHp: this.boss.maxHp, phase: this.boss.phase, state: this.boss.state, x: Math.round(this.boss.x) } : null,
-      player: p ? {
-        x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z),
-        hp: Math.round(p.hp), maxHp: p.maxHp, rage: Math.round(p.rage), maxRage: p.maxRage,
-        state: p.state, weapon: p.weapon ? { key: p.weapon.key, durability: Math.round(p.weapon.durability) } : null,
-        dead: p.dead, facing: p.facing,
-      } : null,
-      propsAlive: this.props.props.filter((pr) => !pr.dead).length,
-      projectiles: this.projectiles.items.filter((i) => i.active).length,
-      bottleRain: !!this.bottleRain,
-      particles: this.particles.activeCount(),
-      arena: this.arena,
-      travelTarget: this.travelTarget ? { x: this.travelTarget.x, nextIndex: this.travelTarget.nextIndex } : null,
+      enemies,
+      props: this.props.filter((pr) => !pr.dead).length,
+      projectiles: this.projectiles.countActive(),
+      player: p ? { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), hp: p.hp, maxHp: p.maxHp, state: p.state, facing: p.facing, rage: Math.round(p.rage), stamina: Math.round(p.stamina), weapon: p.weapon } : null,
     };
   }
+}
+
+function typeName(type) {
+  return {
+    bottle: 'Бутылка', stool: 'Табурет', broom: 'Швабра', cleaver: 'Тесак',
+  }[type] || 'Предмет';
 }
