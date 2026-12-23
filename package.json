@@ -1,0 +1,16 @@
+{
+  "name": "goatbrawl",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GoatBrawl — 2.5D beat 'em up про драку козлов в таверне «Козёл».",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node -e \"import('fs').then(fs => { for (const f of fs.readdirSync('js')) if (f.endsWith('.js')) console.log('ok:', f); })\"",
+    "lint": "for f in server.js js/*.js; do node --check \"$f\" || exit 1; done"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

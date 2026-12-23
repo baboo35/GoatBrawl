@@ -1,0 +1,5 @@
+{
+  "name": "GoatBrawl — Драка в «Козле»",
+  "description": "GoatBrawl — 2.5D beat 'em up про драку козлов в таверне «Козёл». Phaser 4.3.0, полностью процедурная графика и звук.",
+  "requestFramePermissions": []
+}

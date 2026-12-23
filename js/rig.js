@@ -32,17 +32,18 @@ export class GoatRig {
     this.legBack = scene.add.image(0, 0, `leg_${styleKey}`);
     this.legBack.setOrigin(0.5, 10 / 96);
     this.legBackPivot.add(this.legBack);
-
-    this.armBackPivot = scene.add.container(-20, -64);
-    this.armBack = scene.add.image(0, 0, `arm_${styleKey}`);
-    this.armBack.setOrigin(0.5, 12 / 96);
-    this.armBackPivot.add(this.armBack);
-
-    this.visual.add([this.legBackPivot, this.armBackPivot]);
+    this.visual.add(this.legBackPivot);
 
     // Группа торса — качается вместе с плечами и головой
     this.torsoGroup = scene.add.container(0, -76);
     this.visual.add(this.torsoGroup);
+
+    // Дальняя рука крепится к плечу внутри torsoGroup, позади торса
+    this.armBackPivot = scene.add.container(-20, -64);
+    this.armBack = scene.add.image(0, 0, `arm_${styleKey}`);
+    this.armBack.setOrigin(0.5, 12 / 96);
+    this.armBackPivot.add(this.armBack);
+    this.torsoGroup.add(this.armBackPivot);
 
     this.torso = scene.add.image(0, 0, `torso_${styleKey}`);
     this.torso.setOrigin(0.5, 112 / 132);
