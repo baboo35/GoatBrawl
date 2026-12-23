@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b0f0a" />
+  <meta name="description" content="GoatBrawl — 2.5D beat 'em up про драку козлов в таверне «Козёл». Phaser 4.3.0, полностью процедурная графика и звук." />
+  <title>GoatBrawl — Драка в «Козле»</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2324140e'/%3E%3Cpath d='M18 26C8 16 10 6 20 4c-3 7 0 12 8 15M46 26c10-10 8-20-2-22 3 7 0 12-8 15' stroke='%23f0b84c' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3Cpath d='M20 20h24l-3 28H23z' fill='%23efe0c2'/%3E%3Cpath d='M44 26h6a6 6 0 010 12h-6' stroke='%23efe0c2' stroke-width='5' fill='none'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Unicase:wght@700;900&family=Russo+One&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "https://cdn.jsdelivr.net/npm/phaser@4.3.0/dist/phaser.esm.min.js"
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="game-root">
+    <div id="stage-wrap">
+      <div id="game-container"></div>
+      <div id="vignette"></div>
+      <div id="screen-flash"></div>
+
+      <div id="boot-loader">
+        <div class="loader-horns">🐐</div>
+        <div>Таверна «Козёл» открывается…</div>
+        <small>Генерируем козлов, рога и бочки из кода</small>
+      </div>
+
+      <!-- ИГРОВОЙ HUD -->
+      <div id="hud" class="hidden">
+        <div class="hud-top-left">
+          <div class="portrait-frame"><img id="hud-portrait" alt="Портрет козла" /></div>
+          <div class="vitals">
+            <div class="vitals-row">
+              <span id="hud-name">Кузьма</span>
+              <span id="hp-text">120/120</span>
+            </div>
+            <div class="bar hp-bar"><div id="hp-ghost"></div><div id="hp-fill"></div></div>
+            <div class="bar stamina-bar"><div id="stamina-fill"></div></div>
+            <div class="bar rage-bar" id="rage-box">
+              <div id="rage-fill"></div>
+              <span class="rage-label">ЯРОСТЬ <kbd>E</kbd></span>
+            </div>
+            <div id="weapon-badge" class="weapon-badge hidden">
+              <span id="weapon-name">Бутылка</span><b id="weapon-dur">1</b>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-top-center">
+          <div id="wave-pips" class="wave-pips" aria-label="Зоны таверны"></div>
+          <div id="zone-label">Таверна «Козёл»</div>
+          <div id="enemies-left" class="enemies-left hidden">Козлов осталось: <b>0</b></div>
+        </div>
+
+        <div class="hud-top-right">
+          <div class="score-block">
+            <div class="score-line">СЧЁТ <b id="score-val">0</b></div>
+            <div class="best-line">РЕКОРД <span id="best-val">0</span></div>
+          </div>
+          <div id="combo-box" class="combo-box hidden"><span id="combo-num">2</span><small>КОМБО</small></div>
+          <div class="hud-btns">
+            <button id="btn-help-hud" class="icon-btn" title="Управление и правила" aria-label="Помощь">?</button>
+            <button id="btn-sound-hud" class="icon-btn" title="Звук (M)" aria-label="Звук">🔊</button>
+            <button id="btn-pause-hud" class="icon-btn" title="Пауза (Esc / P)" aria-label="Пауза">Ⅱ</button>
+          </div>
+        </div>
+
+        <div id="boss-bar" class="boss-bar hidden">
+          <div class="boss-name-row"><span id="boss-name">Барон Рогоносец</span><span class="boss-tag">ХОЗЯИН ЗАЛА</span></div>
+          <div class="bar boss-hp-track"><div id="boss-fill"></div></div>
+        </div>
+
+        <div id="zone-banner" class="zone-banner hidden">
+          <div id="zone-kicker" class="zone-kicker">ЗАВАРУХА 1 / 5</div>
+          <div id="zone-title" class="zone-title">Заваруха у стойки</div>
+          <div id="zone-sub" class="zone-sub">Выбей всех козлов из зала!</div>
+        </div>
+
+        <div id="toast" class="toast hidden"></div>
+        <div id="objective-hint" class="objective-hint hidden">Вперёд, вправо <span>→</span></div>
+
+        <div id="key-hints" class="key-hints">
+          <span><kbd>WASD</kbd> движение</span>
+          <span><kbd>J</kbd> удар</span>
+          <span><kbd>K</kbd> таран / бросок</span>
+          <span><kbd>Space</kbd> прыжок</span>
+          <span><kbd>Shift</kbd> рывок</span>
+          <span><kbd>E</kbd> ярость</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- СЕНСОРНОЕ УПРАВЛЕНИЕ (портрет — отдельная панель, ландшафт — поверх сцены) -->
+    <div id="touch-controls" class="hidden" aria-label="Сенсорное управление">
+      <div id="joy-zone">
+        <div id="joy-base"><div id="joy-knob"></div></div>
+        <span class="joy-caption">ХОД</span>
+      </div>
+      <div class="touch-actions">
+        <button class="t-btn t-special" id="touch-special" data-act="special"><span>ЯРОСТЬ</span><small>E</small></button>
+        <button class="t-btn t-dash" id="touch-dash" data-act="dash"><span>РЫВОК</span><small>Shift</small></button>
+        <button class="t-btn t-jump" id="touch-jump" data-act="jump"><span>ПРЫЖОК</span><small>␣</small></button>
+        <button class="t-btn t-heavy" id="touch-heavy" data-act="heavy"><span>ТАРАН</span><small>K</small></button>
+        <button class="t-btn t-light" id="touch-light" data-act="light"><span>УДАР</span><small>J</small></button>
+      </div>
+    </div>
+
+    <!-- ТИТУЛЬНЫЙ ЭКРАН -->
+    <section id="title-screen" class="screen title-screen hidden">
+      <div class="title-card">
+        <div class="brand-row">
+          <svg class="brand-crest" viewBox="0 0 96 96" aria-hidden="true">
+            <path d="M32 36C12 26 8 8 24 3c-5 10 0 19 14 23" fill="none" stroke="#f0b84c" stroke-width="8" stroke-linecap="round"/>
+            <path d="M64 36C84 26 88 8 72 3c5 10 0 19-14 23" fill="none" stroke="#f0b84c" stroke-width="8" stroke-linecap="round"/>
+            <path d="M28 30h40l-5 46H33z" fill="#efe0c2" stroke="#24140e" stroke-width="4"/>
+            <path d="M68 38h9a10 10 0 010 20h-10" fill="none" stroke="#efe0c2" stroke-width="7"/>
+            <path d="M25 26c6-8 13-5 16 0 4-8 12-8 16 0 5-6 12-6 15 1-12 4-35 4-47-1z" fill="#fff7e6"/>
+          </svg>
+          <div>
+            <div class="brand-kicker">ТАВЕРНА «КОЗЁЛ» ПРЕДСТАВЛЯЕТ</div>
+            <h1 class="brand-title">GOAT<span>BRAWL</span></h1>
+            <div class="brand-sub">Козлиная драка с размахом на рога</div>
+          </div>
+        </div>
+
+        <div class="section-label">Выбери бойца:</div>
+        <div id="char-cards" class="char-cards"></div>
+        <div id="char-special-note" class="char-special-note"></div>
+
+        <div class="diff-row">
+          <span class="section-label inline">Градус драки:</span>
+          <div id="difficulty-group" class="seg-group">
+            <button data-diff="normal" class="seg-btn active">Обычная кружка</button>
+            <button data-diff="hot" class="seg-btn">Кипяток 🔥</button>
+          </div>
+        </div>
+
+        <button id="btn-start" class="primary-btn big-cta">ВДАРЬ В «КОЗЛА»! <small>Space / Enter</small></button>
+
+        <div class="title-btn-row">
+          <button id="btn-help-title" class="secondary-btn">Управление и приёмы</button>
+          <button id="btn-sound-title" class="secondary-btn">Звук: вкл</button>
+        </div>
+
+        <div class="title-footer">
+          <span id="title-best">Рекорд таверны: 0</span>
+          <span>Phaser 4.3.0 · графика и звук генерируются кодом</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ПАУЗА -->
+    <section id="pause-screen" class="screen modal-backdrop hidden">
+      <div class="panel modal-panel">
+        <h2>Передышка за стойкой</h2>
+        <p class="muted">Пиво не убежит, козлы подождут.</p>
+        <div class="stack-btns">
+          <button id="btn-resume" class="primary-btn">Продолжить драку</button>
+          <button id="btn-restart-pause" class="secondary-btn">Начать сначала</button>
+          <div class="two-col">
+            <button id="btn-sound-pause" class="secondary-btn">Звук: вкл</button>
+            <button id="btn-touch-pause" class="secondary-btn">Сенсорные: авто</button>
+          </div>
+          <button id="btn-help-pause" class="secondary-btn">Управление и приёмы</button>
+          <button id="btn-reset-save" class="ghost-btn">Сбросить рекорды и настройки</button>
+          <button id="btn-quit-pause" class="ghost-btn">Выйти в меню</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ПОБЕДА / ПОРАЖЕНИЕ -->
+    <section id="end-screen" class="screen modal-backdrop hidden">
+      <div class="panel end-panel">
+        <div id="end-kicker" class="zone-kicker">ИТОГ ЗАВАРУХИ</div>
+        <h2 id="end-title">«Козёл» покорён!</h2>
+        <div id="end-rank" class="rank-badge">S</div>
+        <div id="end-stats" class="stats-table"></div>
+        <div id="end-new-record" class="new-record hidden">НОВЫЙ РЕКОРД ТАВЕРНЫ!</div>
+        <div class="stack-btns">
+          <button id="btn-revive" class="primary-btn hidden">Подняться и мстить (на этой зоне)</button>
+          <button id="btn-retry" class="primary-btn">Ещё кружку! (с начала)</button>
+          <button id="btn-end-title" class="secondary-btn">Сменить козла / в меню</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ПРАВИЛА / УПРАВЛЕНИЕ -->
+    <section id="help-modal" class="screen modal-backdrop modal-top hidden">
+      <div class="panel help-panel">
+        <h2>Как драться в «Козле»</h2>
+        <div class="help-grid">
+          <div class="help-col">
+            <h3>Клавиатура</h3>
+            <ul class="key-list">
+              <li><kbd>W A S D</kbd> / стрелки — ход в 2.5D зале</li>
+              <li><kbd>J</kbd> / <kbd>Z</kbd> — удар (цепочка из 3, в прыжке — удар ногой)</li>
+              <li><kbd>K</kbd> / <kbd>X</kbd> — таран рогами (с супер-бронёй) / бросок бутылки</li>
+              <li><kbd>Space</kbd> — прыжок (перепрыгивай ударные волны!)</li>
+              <li><kbd>Shift</kbd> / <kbd>L</kbd> — рывок с неуязвимостью</li>
+              <li><kbd>E</kbd> / <kbd>C</kbd> — супер-приём за полную Ярость</li>
+              <li><kbd>Q</kbd> — выронить оружие из рук</li>
+              <li><kbd>Esc</kbd> / <kbd>P</kbd> — пауза, <kbd>M</kbd> — звук</li>
+            </ul>
+            <h3>Геймпад</h3>
+            <p class="muted">Стик / крестовина — ход, X — удар, Y — таран/бросок, A — прыжок, RB/LB — рывок, B — ярость, Start — пауза.</p>
+          </div>
+          <div class="help-col">
+            <h3>Трюки таверны</h3>
+            <ul class="tips-list">
+              <li><b>Лужи пива:</b> замани «Лобачей» на разлитое пиво — на полном ходу они поскользнутся и врежутся!</li>
+              <li><b>Красные бочки:</b> пороховые. Разбей или взорви цепной реакцией — только стой подальше сам.</li>
+              <li><b>Столы и стулья:</b> кроши их на щепки — внутри кружки эля, сыр и оружие.</li>
+              <li><b>Бутылки и скалки:</b> поднимай с пола автоматически. <kbd>K</kbd> бросает бутылки или бьёт тяжёлым табуретом.</li>
+              <li><b>Руби летящее:</b> обычный удар <kbd>J</kbd> разбивает летящие в тебя бутылки.</li>
+              <li><b>Босс:</b> его ударные волны прыгай, а после его промаха бей, пока звёздочки кружатся.</li>
+            </ul>
+          </div>
+        </div>
+        <button id="btn-help-close" class="primary-btn">Понятно, погнали!</button>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
