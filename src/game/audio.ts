@@ -1,7 +1,7 @@
-// Гибридный звуковой движок:
-// 1. Музыка (аккордеонная джига в D dorian/minor) играет в реальном времени через Tone.Sequence.
-// 2. Все звуковые эффекты (SFX) и блеяние один раз предрендерятся через Tone.Offline в AudioBuffer
-//    и в бою проигрываются нативными AudioBufferSourceNode с нулевой нагрузкой на CPU.
+// Гибридный звуковой движок (исправленный):
+// 1. Музыка играет в реальном времени через Tone.Sequence.
+// 2. Все SFX и блеяние предрендерятся в AudioBuffer строго ПОСЛЕ разблокировки AudioContext,
+//    последовательно и без PolySynth внутри Tone.Offline.
 
 import * as Tone from 'tone';
 
@@ -60,7 +60,6 @@ function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// Безопасное плавное изменение AudioParam без конфликтов очередей в Web Audio
 function smoothSet(param: Tone.Param<any> | AudioParam | undefined | null, value: number, timeConstant = 0.03): void {
   if (!param) return;
   try {
@@ -84,7 +83,7 @@ export class SoundEngine {
 
   // Кэш предрендеренных SFX в памяти (AudioBuffer)
   private sfxBuffers: Map<SfxName, AudioBuffer> = new Map();
-  private buffersReady = false;
+  private renderingStarted = false;
 
   // Шины микшера
   private limiter: Tone.Limiter | null = null;
@@ -94,7 +93,7 @@ export class SoundEngine {
   private musicGain: Tone.Gain | null = null;
   private musicFilter: Tone.Filter | null = null;
 
-  // Музыкальные инструменты (только 5 лёгких узлов для музыки)
+  // Музыкальные инструменты
   private accordionSynth: Tone.PolySynth | null = null;
   private bassSynth: Tone.MonoSynth | null = null;
   private kickSynth: Tone.MembraneSynth | null = null;
@@ -115,18 +114,16 @@ export class SoundEngine {
       if (!this.initialized) {
         this.initialized = true;
         try {
-          // 60 мс lookAhead полностью защищает музыку от лагов рендера на Android
           Tone.getContext().lookAhead = 0.06;
         } catch {}
         this._buildMusicGraph();
         this._bindLifecycleRecovery();
-        // Запускаем фоновый предрендер всех SFX в AudioBuffer
-        void this._prerenderAllSfx();
       }
 
       if (this.unlocking) return;
       this.unlocking = true;
 
+      // Сначала строго разблокируем основной AudioContext браузера!
       void Tone.start()
         .then(() => {
           this.ready = true;
@@ -134,6 +131,12 @@ export class SoundEngine {
           this._ensureTransportRunning();
           this.setMode(this.mode);
           this.setMuted(this.muted);
+
+          // И только ПОСЛЕ старта основного контекста запускаем фоновый рендер буферов SFX
+          if (!this.renderingStarted) {
+            this.renderingStarted = true;
+            void this._prerenderAllSfx();
+          }
         })
         .catch(() => {
           this.unlocking = false;
@@ -273,7 +276,7 @@ export class SoundEngine {
     this.setMode(this.mode);
   }
 
-  // Предрендер одного SFX в AudioBuffer с помощью Tone.Offline
+  // Предрендер одного SFX в AudioBuffer (без PolySynth внутри Tone.Offline)
   private async _renderOneSfx(name: SfxName, duration: number, build: () => void): Promise<void> {
     try {
       const toneBuffer = await Tone.Offline(() => {
@@ -286,298 +289,295 @@ export class SoundEngine {
     } catch {}
   }
 
-  // Офлайн-синтез всех 20 звуковых эффектов при запуске игры (занимает ~60-100 мс один раз)
+  // Последовательный офлайн-рендер эффектов: сначала самые частые (hit, swing, glass, wood)
   private async _prerenderAllSfx(): Promise<void> {
-    const tasks: Promise<void>[] = [
-      this._renderOneSfx('swing', 0.25, () => {
-        const f = new Tone.Filter({ type: 'bandpass', frequency: 1300, Q: 1.6 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.004, decay: 0.15, sustain: 0, release: 0.03 },
-        }).connect(f);
-        f.frequency.setValueAtTime(1300, 0);
-        f.frequency.exponentialRampToValueAtTime(420, 0.14);
-        n.triggerAttackRelease(0.12, 0, 0.45);
-      }),
+    await this._renderOneSfx('hit', 0.25, () => {
+      const imp = new Tone.MembraneSynth({
+        pitchDecay: 0.07,
+        octaves: 3.5,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.003, decay: 0.16, sustain: 0, release: 0.05 },
+      }).toDestination();
+      const f = new Tone.Filter({ type: 'lowpass', frequency: 1800, Q: 0.8 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.004, decay: 0.09, sustain: 0, release: 0.02 },
+      }).connect(f);
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.003, decay: 0.07, sustain: 0, release: 0.03 },
+      }).toDestination();
+      imp.triggerAttackRelease(150, 0.11, 0, 0.75);
+      n.triggerAttackRelease(0.08, 0, 0.45);
+      s.triggerAttackRelease(310, 0.05, 0, 0.35);
+    });
 
-      this._renderOneSfx('hit', 0.25, () => {
-        const imp = new Tone.MembraneSynth({
-          pitchDecay: 0.07,
-          octaves: 3.5,
-          oscillator: { type: 'sine' },
-          envelope: { attack: 0.003, decay: 0.16, sustain: 0, release: 0.05 },
-        }).toDestination();
-        const f = new Tone.Filter({ type: 'lowpass', frequency: 1800, Q: 0.8 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.004, decay: 0.09, sustain: 0, release: 0.02 },
-        }).connect(f);
+    await this._renderOneSfx('swing', 0.25, () => {
+      const f = new Tone.Filter({ type: 'bandpass', frequency: 1300, Q: 1.6 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.004, decay: 0.15, sustain: 0, release: 0.03 },
+      }).connect(f);
+      f.frequency.setValueAtTime(1300, 0);
+      f.frequency.exponentialRampToValueAtTime(420, 0.14);
+      n.triggerAttackRelease(0.12, 0, 0.45);
+    });
+
+    await this._renderOneSfx('glass', 0.35, () => {
+      const f = new Tone.Filter({ type: 'highpass', frequency: 3400, Q: 1.2 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.003, decay: 0.18, sustain: 0, release: 0.04 },
+      }).connect(f);
+      n.triggerAttackRelease(0.18, 0, 0.42);
+      for (let i = 0; i < 4; i++) {
         const s = new Tone.Synth({
           oscillator: { type: 'triangle' },
-          envelope: { attack: 0.003, decay: 0.07, sustain: 0, release: 0.03 },
+          envelope: { attack: 0.002, decay: 0.06, sustain: 0, release: 0.03 },
         }).toDestination();
-        imp.triggerAttackRelease(150, 0.11, 0, 0.75);
-        n.triggerAttackRelease(0.08, 0, 0.45);
-        s.triggerAttackRelease(310, 0.05, 0, 0.35);
-      }),
+        s.triggerAttackRelease(2400 + i * 620, 0.05, i * 0.024, 0.24);
+      }
+    });
 
-      this._renderOneSfx('heavyHit', 0.4, () => {
-        const imp = new Tone.MembraneSynth({
-          pitchDecay: 0.08,
-          octaves: 3.5,
-          oscillator: { type: 'sine' },
-          envelope: { attack: 0.003, decay: 0.25, sustain: 0, release: 0.08 },
-        }).toDestination();
-        const f = new Tone.Filter({ type: 'lowpass', frequency: 1200, Q: 1.2 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.004, decay: 0.18, sustain: 0, release: 0.04 },
-        }).connect(f);
-        const poly = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.005, decay: 0.16, sustain: 0, release: 0.08 },
-        }).toDestination();
-        imp.triggerAttackRelease(82, 0.25, 0, 0.9);
-        n.triggerAttackRelease(0.18, 0, 0.55);
-        poly.triggerAttackRelease([110, 165], 0.16, 0, 0.35);
-      }),
+    await this._renderOneSfx('wood', 0.3, () => {
+      const f = new Tone.Filter({ type: 'bandpass', frequency: 520, Q: 2.2 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.004, decay: 0.16, sustain: 0, release: 0.04 },
+      }).connect(f);
+      const imp = new Tone.MembraneSynth({
+        pitchDecay: 0.05,
+        octaves: 2.5,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.003, decay: 0.13, sustain: 0, release: 0.04 },
+      }).toDestination();
+      n.triggerAttackRelease(0.16, 0, 0.58);
+      imp.triggerAttackRelease(140, 0.13, 0, 0.52);
+    });
 
-      this._renderOneSfx('dash', 0.3, () => {
-        const f = new Tone.Filter({ type: 'bandpass', frequency: 700, Q: 1.4 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.005, decay: 0.18, sustain: 0, release: 0.04 },
-        }).connect(f);
-        f.frequency.setValueAtTime(700, 0);
-        f.frequency.exponentialRampToValueAtTime(2400, 0.18);
-        n.triggerAttackRelease(0.18, 0, 0.45);
-      }),
+    await this._renderOneSfx('heavyHit', 0.4, () => {
+      const imp = new Tone.MembraneSynth({
+        pitchDecay: 0.08,
+        octaves: 3.5,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.003, decay: 0.25, sustain: 0, release: 0.08 },
+      }).toDestination();
+      const f = new Tone.Filter({ type: 'lowpass', frequency: 1200, Q: 1.2 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.004, decay: 0.18, sustain: 0, release: 0.04 },
+      }).connect(f);
+      const s1 = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.005, decay: 0.16, sustain: 0, release: 0.08 } }).toDestination();
+      const s2 = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.005, decay: 0.16, sustain: 0, release: 0.08 } }).toDestination();
+      imp.triggerAttackRelease(82, 0.25, 0, 0.9);
+      n.triggerAttackRelease(0.18, 0, 0.55);
+      s1.triggerAttackRelease(110, 0.16, 0, 0.3);
+      s2.triggerAttackRelease(165, 0.16, 0, 0.3);
+    });
 
-      this._renderOneSfx('jump', 0.25, () => {
-        const poly = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.06 },
-        }).toDestination();
-        poly.triggerAttackRelease(240, 0.12, 0, 0.32);
-        poly.triggerAttackRelease(420, 0.1, 0.03, 0.28);
-      }),
+    await this._renderOneSfx('dash', 0.3, () => {
+      const f = new Tone.Filter({ type: 'bandpass', frequency: 700, Q: 1.4 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.005, decay: 0.18, sustain: 0, release: 0.04 },
+      }).connect(f);
+      f.frequency.setValueAtTime(700, 0);
+      f.frequency.exponentialRampToValueAtTime(2400, 0.18);
+      n.triggerAttackRelease(0.18, 0, 0.45);
+    });
 
-      this._renderOneSfx('land', 0.22, () => {
-        const imp = new Tone.MembraneSynth({
-          pitchDecay: 0.06,
-          octaves: 3,
-          oscillator: { type: 'sine' },
-          envelope: { attack: 0.003, decay: 0.12, sustain: 0, release: 0.04 },
-        }).toDestination();
-        const f = new Tone.Filter({ type: 'lowpass', frequency: 700, Q: 1 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.004, decay: 0.08, sustain: 0, release: 0.02 },
-        }).connect(f);
-        imp.triggerAttackRelease(95, 0.1, 0, 0.55);
-        n.triggerAttackRelease(0.07, 0, 0.28);
-      }),
+    await this._renderOneSfx('jump', 0.25, () => {
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.06 },
+      }).toDestination();
+      s.triggerAttackRelease(240, 0.06, 0, 0.32);
+      s.triggerAttackRelease(420, 0.1, 0.04, 0.28);
+    });
 
-      this._renderOneSfx('glass', 0.35, () => {
-        const f = new Tone.Filter({ type: 'highpass', frequency: 3400, Q: 1.2 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.003, decay: 0.18, sustain: 0, release: 0.04 },
-        }).connect(f);
-        const poly = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.002, decay: 0.07, sustain: 0, release: 0.04 },
-        }).toDestination();
-        n.triggerAttackRelease(0.18, 0, 0.42);
-        for (let i = 0; i < 5; i++) {
-          poly.triggerAttackRelease(2400 + i * 530, 0.05, i * 0.022, 0.24);
-        }
-      }),
+    await this._renderOneSfx('land', 0.22, () => {
+      const imp = new Tone.MembraneSynth({
+        pitchDecay: 0.06,
+        octaves: 3,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.003, decay: 0.12, sustain: 0, release: 0.04 },
+      }).toDestination();
+      const f = new Tone.Filter({ type: 'lowpass', frequency: 700, Q: 1 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.004, decay: 0.08, sustain: 0, release: 0.02 },
+      }).connect(f);
+      imp.triggerAttackRelease(95, 0.1, 0, 0.55);
+      n.triggerAttackRelease(0.07, 0, 0.28);
+    });
 
-      this._renderOneSfx('wood', 0.3, () => {
-        const f = new Tone.Filter({ type: 'bandpass', frequency: 520, Q: 2.2 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.004, decay: 0.16, sustain: 0, release: 0.04 },
-        }).connect(f);
-        const imp = new Tone.MembraneSynth({
-          pitchDecay: 0.05,
-          octaves: 2.5,
-          oscillator: { type: 'sine' },
-          envelope: { attack: 0.003, decay: 0.13, sustain: 0, release: 0.04 },
-        }).toDestination();
-        n.triggerAttackRelease(0.16, 0, 0.58);
-        imp.triggerAttackRelease(140, 0.13, 0, 0.52);
-      }),
+    await this._renderOneSfx('explosion', 0.9, () => {
+      const f = new Tone.Filter({ type: 'lowpass', frequency: 950, Q: 0.8 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'brown' },
+        envelope: { attack: 0.005, decay: 0.68, sustain: 0, release: 0.12 },
+      }).connect(f);
+      const imp = new Tone.MembraneSynth({
+        pitchDecay: 0.12,
+        octaves: 3.5,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.004, decay: 0.55, sustain: 0, release: 0.15 },
+      }).toDestination();
+      f.frequency.setValueAtTime(950, 0);
+      f.frequency.exponentialRampToValueAtTime(90, 0.7);
+      n.triggerAttackRelease(0.65, 0, 0.88);
+      imp.triggerAttackRelease(92, 0.55, 0, 0.9);
+    });
 
-      this._renderOneSfx('explosion', 0.9, () => {
-        const f = new Tone.Filter({ type: 'lowpass', frequency: 950, Q: 0.8 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'brown' },
-          envelope: { attack: 0.005, decay: 0.68, sustain: 0, release: 0.12 },
-        }).connect(f);
-        const imp = new Tone.MembraneSynth({
-          pitchDecay: 0.12,
-          octaves: 3.5,
-          oscillator: { type: 'sine' },
-          envelope: { attack: 0.004, decay: 0.55, sustain: 0, release: 0.15 },
-        }).toDestination();
-        f.frequency.setValueAtTime(950, 0);
-        f.frequency.exponentialRampToValueAtTime(90, 0.7);
-        n.triggerAttackRelease(0.65, 0, 0.88);
-        imp.triggerAttackRelease(92, 0.55, 0, 0.9);
-      }),
+    await this._renderOneSfx('pickup', 0.4, () => {
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.005, decay: 0.15, sustain: 0.05, release: 0.1 },
+      }).toDestination();
+      s.triggerAttackRelease(523.25, 0.07, 0, 0.35);
+      s.triggerAttackRelease(659.25, 0.07, 0.07, 0.35);
+      s.triggerAttackRelease(783.99, 0.18, 0.14, 0.4);
+    });
 
-      this._renderOneSfx('pickup', 0.4, () => {
-        const poly = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.005, decay: 0.15, sustain: 0.05, release: 0.1 },
-        }).toDestination();
-        poly.triggerAttackRelease(523.25, 0.1, 0, 0.35);
-        poly.triggerAttackRelease(659.25, 0.12, 0.07, 0.35);
-        poly.triggerAttackRelease(783.99, 0.18, 0.14, 0.4);
-      }),
-
-      this._renderOneSfx('heal', 0.55, () => {
-        const poly = new Tone.PolySynth(Tone.Synth, {
+    await this._renderOneSfx('heal', 0.55, () => {
+      [440, 554.37, 659.25, 880].forEach((freq, i) => {
+        const s = new Tone.Synth({
           oscillator: { type: 'triangle' },
           envelope: { attack: 0.008, decay: 0.2, sustain: 0.05, release: 0.12 },
         }).toDestination();
-        [440, 554.37, 659.25, 880].forEach((freq, i) => {
-          poly.triggerAttackRelease(freq, 0.22, i * 0.055, 0.3);
-        });
-      }),
+        s.triggerAttackRelease(freq, 0.22, i * 0.055, 0.3);
+      });
+    });
 
-      this._renderOneSfx('bleat', 0.55, () => {
-        const gain = new Tone.Gain(0.32).toDestination();
-        const env = new Tone.AmplitudeEnvelope({
-          attack: 0.025,
-          decay: 0.14,
-          sustain: 0.5,
-          release: 0.16,
-        }).connect(gain);
-        const f1 = new Tone.Filter({ type: 'bandpass', frequency: 820, Q: 5 }).connect(env);
-        const f2 = new Tone.Filter({ type: 'bandpass', frequency: 1450, Q: 6 }).connect(env);
-        const osc = new Tone.Oscillator({ type: 'sawtooth', frequency: 275 }).start(0);
-        osc.connect(f1);
-        osc.connect(f2);
-        osc.frequency.setValueAtTime(275, 0);
-        osc.frequency.exponentialRampToValueAtTime(198, 0.42);
-        const lfo = new Tone.LFO({ frequency: 26, min: -24, max: 24 }).start(0);
-        lfo.connect(osc.frequency);
-        env.triggerAttackRelease(0.3, 0, 1);
-      }),
+    await this._renderOneSfx('bleat', 0.55, () => {
+      const gain = new Tone.Gain(0.32).toDestination();
+      const env = new Tone.AmplitudeEnvelope({
+        attack: 0.025,
+        decay: 0.14,
+        sustain: 0.5,
+        release: 0.16,
+      }).connect(gain);
+      const f1 = new Tone.Filter({ type: 'bandpass', frequency: 820, Q: 5 }).connect(env);
+      const f2 = new Tone.Filter({ type: 'bandpass', frequency: 1450, Q: 6 }).connect(env);
+      const osc = new Tone.Oscillator({ type: 'sawtooth', frequency: 275 }).start(0);
+      osc.connect(f1);
+      osc.connect(f2);
+      osc.frequency.setValueAtTime(275, 0);
+      osc.frequency.exponentialRampToValueAtTime(198, 0.42);
+      const lfo = new Tone.LFO({ frequency: 26, min: -24, max: 24 }).start(0);
+      lfo.connect(osc.frequency);
+      env.triggerAttackRelease(0.3, 0, 1);
+    });
 
-      this._renderOneSfx('hurt', 0.45, () => {
+    await this._renderOneSfx('hurt', 0.45, () => {
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.005, decay: 0.14, sustain: 0, release: 0.06 },
+      }).toDestination();
+      s.triggerAttackRelease(190, 0.14, 0, 0.38);
+
+      const gain = new Tone.Gain(0.24).toDestination();
+      const env = new Tone.AmplitudeEnvelope({
+        attack: 0.02,
+        decay: 0.1,
+        sustain: 0.45,
+        release: 0.12,
+      }).connect(gain);
+      const f1 = new Tone.Filter({ type: 'bandpass', frequency: 940, Q: 5 }).connect(env);
+      const f2 = new Tone.Filter({ type: 'bandpass', frequency: 1660, Q: 6 }).connect(env);
+      const osc = new Tone.Oscillator({ type: 'sawtooth', frequency: 315 }).start(0);
+      osc.connect(f1);
+      osc.connect(f2);
+      osc.frequency.exponentialRampToValueAtTime(225, 0.32);
+      const lfo = new Tone.LFO({ frequency: 26, min: -28, max: 28 }).start(0);
+      lfo.connect(osc.frequency);
+      env.triggerAttackRelease(0.23, 0, 1);
+    });
+
+    await this._renderOneSfx('slam', 0.55, () => {
+      const imp = new Tone.MembraneSynth({
+        pitchDecay: 0.09,
+        octaves: 3.5,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.003, decay: 0.34, sustain: 0, release: 0.1 },
+      }).toDestination();
+      const f = new Tone.Filter({ type: 'lowpass', frequency: 620, Q: 0.9 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'brown' },
+        envelope: { attack: 0.005, decay: 0.3, sustain: 0, release: 0.08 },
+      }).connect(f);
+      f.frequency.setValueAtTime(620, 0);
+      f.frequency.exponentialRampToValueAtTime(90, 0.32);
+      imp.triggerAttackRelease(72, 0.34, 0, 0.92);
+      n.triggerAttackRelease(0.28, 0, 0.68);
+    });
+
+    await this._renderOneSfx('bell', 1.1, () => {
+      [880, 1320, 1760].forEach((freq, i) => {
         const s = new Tone.Synth({
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.005, decay: 0.14, sustain: 0, release: 0.06 },
-        }).toDestination();
-        s.triggerAttackRelease(190, 0.14, 0, 0.38);
-
-        const gain = new Tone.Gain(0.24).toDestination();
-        const env = new Tone.AmplitudeEnvelope({
-          attack: 0.02,
-          decay: 0.1,
-          sustain: 0.45,
-          release: 0.12,
-        }).connect(gain);
-        const f1 = new Tone.Filter({ type: 'bandpass', frequency: 940, Q: 5 }).connect(env);
-        const f2 = new Tone.Filter({ type: 'bandpass', frequency: 1660, Q: 6 }).connect(env);
-        const osc = new Tone.Oscillator({ type: 'sawtooth', frequency: 315 }).start(0);
-        osc.connect(f1);
-        osc.connect(f2);
-        osc.frequency.exponentialRampToValueAtTime(225, 0.32);
-        const lfo = new Tone.LFO({ frequency: 26, min: -28, max: 28 }).start(0);
-        lfo.connect(osc.frequency);
-        env.triggerAttackRelease(0.23, 0, 1);
-      }),
-
-      this._renderOneSfx('slam', 0.55, () => {
-        const imp = new Tone.MembraneSynth({
-          pitchDecay: 0.09,
-          octaves: 3.5,
-          oscillator: { type: 'sine' },
-          envelope: { attack: 0.003, decay: 0.34, sustain: 0, release: 0.1 },
-        }).toDestination();
-        const f = new Tone.Filter({ type: 'lowpass', frequency: 620, Q: 0.9 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'brown' },
-          envelope: { attack: 0.005, decay: 0.3, sustain: 0, release: 0.08 },
-        }).connect(f);
-        f.frequency.setValueAtTime(620, 0);
-        f.frequency.exponentialRampToValueAtTime(90, 0.32);
-        imp.triggerAttackRelease(72, 0.34, 0, 0.92);
-        n.triggerAttackRelease(0.28, 0, 0.68);
-      }),
-
-      this._renderOneSfx('bell', 1.1, () => {
-        const poly = new Tone.PolySynth(Tone.Synth, {
           oscillator: { type: 'triangle' },
           envelope: { attack: 0.005, decay: 0.65, sustain: 0.05, release: 0.3 },
         }).toDestination();
-        [880, 1320, 1760].forEach((freq, i) => {
-          poly.triggerAttackRelease(freq, 0.85, i * 0.01, 0.32 / (i + 1));
-        });
-        poly.triggerAttackRelease(440, 0.65, 0, 0.26);
-      }),
+        s.triggerAttackRelease(freq, 0.85, i * 0.01, 0.32 / (i + 1));
+      });
+      const base = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.005, decay: 0.65, sustain: 0.05, release: 0.3 },
+      }).toDestination();
+      base.triggerAttackRelease(440, 0.65, 0, 0.26);
+    });
 
-      this._renderOneSfx('special', 0.85, () => {
-        const poly = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.005, decay: 0.25, sustain: 0.05, release: 0.12 },
-        }).toDestination();
-        const f = new Tone.Filter({ type: 'bandpass', frequency: 800, Q: 2 }).toDestination();
-        const n = new Tone.NoiseSynth({
-          noise: { type: 'white' },
-          envelope: { attack: 0.01, decay: 0.48, sustain: 0, release: 0.08 },
-        }).connect(f);
-        poly.triggerAttackRelease(196, 0.22, 0, 0.35);
-        poly.triggerAttackRelease(392, 0.32, 0.08, 0.4);
-        f.frequency.setValueAtTime(800, 0);
-        f.frequency.exponentialRampToValueAtTime(3200, 0.48);
-        n.triggerAttackRelease(0.5, 0, 0.45);
-      }),
+    await this._renderOneSfx('special', 0.85, () => {
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.005, decay: 0.25, sustain: 0.05, release: 0.12 },
+      }).toDestination();
+      const f = new Tone.Filter({ type: 'bandpass', frequency: 800, Q: 2 }).toDestination();
+      const n = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.01, decay: 0.48, sustain: 0, release: 0.08 },
+      }).connect(f);
+      s.triggerAttackRelease(196, 0.08, 0, 0.35);
+      s.triggerAttackRelease(392, 0.32, 0.08, 0.4);
+      f.frequency.setValueAtTime(800, 0);
+      f.frequency.exponentialRampToValueAtTime(3200, 0.48);
+      n.triggerAttackRelease(0.5, 0, 0.45);
+    });
 
-      this._renderOneSfx('victory', 1.2, () => {
-        const poly = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.005, decay: 0.2, sustain: 0.05, release: 0.15 },
-        }).toDestination();
-        [293.66, 369.99, 440, 587.33, 440, 587.33].forEach((freq, i) => {
-          poly.triggerAttackRelease([freq, freq * 2], 0.24, i * 0.13, 0.28);
-        });
-      }),
+    await this._renderOneSfx('victory', 1.2, () => {
+      [293.66, 369.99, 440, 587.33, 440, 587.33].forEach((freq, i) => {
+        const s1 = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.005, decay: 0.2, sustain: 0.05, release: 0.15 } }).toDestination();
+        const s2 = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.005, decay: 0.2, sustain: 0.05, release: 0.15 } }).toDestination();
+        s1.triggerAttackRelease(freq, 0.24, i * 0.13, 0.24);
+        s2.triggerAttackRelease(freq * 2, 0.24, i * 0.13, 0.18);
+      });
+    });
 
-      this._renderOneSfx('defeat', 1.2, () => {
-        const poly = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.008, decay: 0.28, sustain: 0.05, release: 0.2 },
-        }).toDestination();
-        [293.66, 277.18, 261.63, 220].forEach((freq, i) => {
-          poly.triggerAttackRelease(freq, 0.32, i * 0.22, 0.3);
-        });
-      }),
+    await this._renderOneSfx('defeat', 1.2, () => {
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.008, decay: 0.28, sustain: 0.05, release: 0.2 },
+      }).toDestination();
+      [293.66, 277.18, 261.63, 220].forEach((freq, i) => {
+        s.triggerAttackRelease(freq, 0.2, i * 0.22, 0.3);
+      });
+    });
 
-      this._renderOneSfx('click', 0.1, () => {
-        const s = new Tone.Synth({
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.002, decay: 0.04, sustain: 0, release: 0.02 },
-        }).toDestination();
-        s.triggerAttackRelease(620, 0.045, 0, 0.26);
-      }),
+    await this._renderOneSfx('click', 0.1, () => {
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.002, decay: 0.04, sustain: 0, release: 0.02 },
+      }).toDestination();
+      s.triggerAttackRelease(620, 0.045, 0, 0.26);
+    });
 
-      this._renderOneSfx('error', 0.2, () => {
-        const s = new Tone.Synth({
-          oscillator: { type: 'triangle' },
-          envelope: { attack: 0.004, decay: 0.1, sustain: 0, release: 0.04 },
-        }).toDestination();
-        s.triggerAttackRelease(140, 0.11, 0, 0.28);
-      }),
-    ];
-
-    await Promise.all(tasks);
-    this.buffersReady = true;
+    await this._renderOneSfx('error', 0.2, () => {
+      const s = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.004, decay: 0.1, sustain: 0, release: 0.04 },
+      }).toDestination();
+      s.triggerAttackRelease(140, 0.11, 0, 0.28);
+    });
   }
 
   private _playMusicStep(step: number, time: number): void {
@@ -679,16 +679,13 @@ export class SoundEngine {
     this.intensity = Math.max(0, Math.min(1, v));
   }
 
-  // Нативное воспроизведение предрендеренного AudioBuffer (почти 0% нагрузки на CPU)
   private _playBuffer(name: SfxName, playbackRate = 1, volume = 1): void {
-    if (!this.buffersReady || !this.sfxGain) return;
+    if (!this.sfxGain) return;
     const buffer = this.sfxBuffers.get(name);
     if (!buffer) return;
 
     try {
       const rawCtx = Tone.getContext().rawContext as AudioContext;
-      const destNode = (this.sfxGain as unknown as { input: AudioNode }).input || rawCtx.destination;
-
       const source = rawCtx.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = Math.max(0.4, Math.min(2.5, playbackRate));
@@ -697,9 +694,9 @@ export class SoundEngine {
         const gainNode = rawCtx.createGain();
         gainNode.gain.value = Math.max(0, Math.min(1.5, volume));
         source.connect(gainNode);
-        gainNode.connect(destNode);
+        Tone.connect(gainNode, this.sfxGain);
       } else {
-        source.connect(destNode);
+        Tone.connect(source, this.sfxGain);
       }
 
       source.start(0);
@@ -722,7 +719,6 @@ export class SoundEngine {
 
     if (now - (this.lastPlay[name] ?? -99) < minGap) return;
 
-    // Не более 6 одновременных звуков за 30 мс (для AudioBuffer это копейки по CPU, но бережёт микс от каши)
     const windowSec = 0.03;
     const maxConcurrent = isMenuDemo ? 3 : 6;
     this.recentSfxTimestamps = this.recentSfxTimestamps.filter((ts) => now - ts < windowSec);
