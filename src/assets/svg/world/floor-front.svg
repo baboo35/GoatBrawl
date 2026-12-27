@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <rect width="512" height="256" fill="#5a351d"/>
+  <rect x="0" y="0" width="512" height="51.2" fill="#6c4024"/>
+  <rect x="0" y="51.2" width="512" height="51.2" fill="#633a20"/>
+  <rect x="0" y="102.4" width="512" height="51.2" fill="#6c4024"/>
+  <rect x="0" y="153.6" width="512" height="51.2" fill="#633a20"/>
+  <rect x="0" y="204.8" width="512" height="51.2" fill="#6c4024"/>
+  <g fill="#261409">
+    <rect x="30" y="0" width="4" height="51.2"/><rect x="295" y="0" width="4" height="51.2"/>
+    <rect x="203" y="51.2" width="4" height="51.2"/><rect x="468" y="51.2" width="4" height="51.2"/>
+    <rect x="376" y="102.4" width="4" height="51.2"/><rect x="129" y="102.4" width="4" height="51.2"/>
+    <rect x="169" y="153.6" width="4" height="51.2"/><rect x="434" y="153.6" width="4" height="51.2"/>
+    <rect x="342" y="204.8" width="4" height="51.2"/><rect x="95" y="204.8" width="4" height="51.2"/>
+  </g>
+  <g fill="#1d0f07">
+    <rect x="0" y="0" width="512" height="3.5"/>
+    <rect x="0" y="51.2" width="512" height="3.5"/>
+    <rect x="0" y="102.4" width="512" height="3.5"/>
+    <rect x="0" y="153.6" width="512" height="3.5"/>
+    <rect x="0" y="204.8" width="512" height="3.5"/>
+  </g>
+  <!-- Затемнение переднего плана -->
+  <rect width="512" height="256" fill="rgba(15,7,3,0.36)"/>
+</svg>

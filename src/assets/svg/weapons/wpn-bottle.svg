@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 112" width="56" height="112">
+  <path d="M23,8 L33,8 L33,34 C45,44 46,56 46,96 Q28,104 10,96 Q10,56 23,34 Z"
+        fill="#2f6d43" stroke="#24140e" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="14" y="62" width="30" height="32" fill="#1e4c2d"/>
+  <rect x="17" y="38" width="6" height="52" rx="3" fill="rgba(180,255,200,0.5)"/>
+  <rect x="12" y="56" width="32" height="24" rx="3" fill="#f2dfb5" stroke="#24140e" stroke-width="2.5"/>
+  <text x="28" y="72" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="11" fill="#b93428">КОЗЁЛ</text>
+  <rect x="22" y="3" width="12" height="9" rx="2" fill="#b06b28" stroke="#24140e" stroke-width="3"/>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 184" width="200" height="184">
+  <path d="M48,68 Q56,34 96,36 Q122,38 124,62 Q86,56 48,68 Z"
+        fill="#4f3420" stroke="#24140e" stroke-width="4" stroke-linejoin="round" data-fill="hatColor" data-stroke="ink"/>
+  <path d="M90,56 L132,60 Q126,70 92,66 Z"
+        fill="#3a2516" stroke="#24140e" stroke-width="3" stroke-linejoin="round" data-fill="clothDark" data-stroke="ink"/>
+</svg>

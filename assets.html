@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1b0f0a" />
+  <meta name="description" content="GoatBrawl — 2.5D beat 'em up про драку козлов в таверне «Козёл». Phaser 4.3.0, модульная SVG-графика и звук на Tone.js." />
+  <meta property="og:title" content="GoatBrawl — Студия SVG-ассетов" />
+  <meta property="og:description" content="Интерактивный просмотрщик, сборщик козлиных ригов и редактор палитр SVG-графики игры GoatBrawl." />
+  <title>GoatBrawl — Студия SVG-ассетов</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2324140e'/%3E%3Cpath d='M18 26C8 16 10 6 20 4c-3 7 0 12 8 15M46 26c10-10 8-20-2-22 3 7 0 12-8 15' stroke='%23f0b84c' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3Cpath d='M20 20h24l-3 28H23z' fill='%23efe0c2'/%3E%3Cpath d='M44 26h6a6 6 0 010 12h-6' stroke='%23efe0c2' stroke-width='5' fill='none'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Unicase:wght@700;900&family=Russo+One&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <header class="studio-topbar">
+    <div class="topbar-inner">
+      <a class="brand-lockup" href="/assets.html">
+        <span class="brand-badge">🐐</span>
+        <span>
+          <strong>GoatBrawl</strong>
+          <small>Студия SVG-ассетов</small>
+        </span>
+      </a>
+      <nav class="topbar-nav" aria-label="Разделы студии">
+        <a href="#rig-builder">Конструктор рига</a>
+        <a href="#asset-library">Каталог SVG (<span id="nav-total-count">75</span>)</a>
+      </nav>
+      <a class="play-cta" href="/">Открыть игру →</a>
+    </div>
+  </header>
+
+  <main class="studio-main">
+    <!-- РАЗДЕЛ 1: КОНСТРУКТОР РИГА И ПАЛИТРЫ -->
+    <section id="rig-builder" class="studio-section">
+      <div class="section-head">
+        <div>
+          <h1>Конструктор рига и палитры</h1>
+          <p class="section-sub">Выбери любого из 10 козлов, меняй цвета, рога, бороду, уборы и одежду — результат собирается из SVG-слоёв в реальном времени.</p>
+        </div>
+        <div class="head-actions">
+          <button type="button" id="btn-reset-style" class="btn-secondary">Сбросить стиль</button>
+          <button type="button" id="btn-copy-palette" class="btn-secondary">Копировать JSON палитры</button>
+        </div>
+      </div>
+
+      <div class="builder-grid">
+        <div class="builder-stage-col">
+          <div class="stage-toolbar">
+            <label class="field-inline">
+              <span>Персонаж</span>
+              <select id="rig-style-select"></select>
+            </label>
+            <label class="field-inline">
+              <span>Оружие</span>
+              <select id="rig-weapon-select"></select>
+            </label>
+            <div class="backdrop-switch" id="stage-backdrop-group" role="group" aria-label="Фон сцены">
+              <button type="button" data-bg="tavern" class="active">Таверна</button>
+              <button type="button" data-bg="checker">Шахматка</button>
+              <button type="button" data-bg="light">Светлый</button>
+              <button type="button" data-bg="ale">Пиво</button>
+            </div>
+          </div>
+
+          <div class="stage-canvas-wrap bg-tavern" id="rig-preview-wrap">
+            <div id="rig-preview-stage" class="rig-preview-stage"></div>
+            <div class="stage-toggles">
+              <label class="check-chip"><input type="checkbox" id="toggle-flash" /> Вспышка удара</label>
+              <label class="check-chip"><input type="checkbox" id="toggle-rig-origins" checked /> Шарниры и якоря</label>
+            </div>
+          </div>
+
+          <div class="parts-strip" id="rig-parts-strip"></div>
+
+          <div class="download-row">
+            <button type="button" id="btn-dl-full" class="btn-primary">Скачать сборку (.svg)</button>
+            <button type="button" id="btn-dl-head" class="btn-secondary">Скачать head.svg</button>
+            <button type="button" id="btn-dl-torso" class="btn-secondary">Скачать torso.svg</button>
+          </div>
+        </div>
+
+        <aside class="builder-controls-col">
+          <div class="controls-card">
+            <h2>Слои и пропорции</h2>
+            <div class="control-row two-col">
+              <label class="field">
+                <span>Головной убор</span>
+                <select id="ctrl-hat">
+                  <option value="none">Без убора</option>
+                  <option value="bandana">Бандана</option>
+                  <option value="scarf">Шарф и лента</option>
+                  <option value="cap">Кепка-картуз</option>
+                  <option value="chef">Колпак повара</option>
+                  <option value="crown">Корона барона</option>
+                  <option value="spikes">Шипы на плече</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Одежда торса</span>
+                <select id="ctrl-outfit">
+                  <option value="vest">Жилет со шнуровкой</option>
+                  <option value="shirt">Рубаха с воротом</option>
+                  <option value="apron">Китель и фартук</option>
+                  <option value="coat">Бархатный сюртук</option>
+                  <option value="bare">Голый торс + ремень</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="sliders-stack">
+              <label class="slider-field">
+                <span>Размер рогов <strong id="val-hornScale">1.00</strong></span>
+                <input type="range" id="ctrl-hornScale" min="0.7" max="1.6" step="0.02" />
+              </label>
+              <label class="slider-field">
+                <span>Ширина плеч <strong id="val-muscle">1.00</strong></span>
+                <input type="range" id="ctrl-muscle" min="0.8" max="1.35" step="0.02" />
+              </label>
+              <label class="slider-field">
+                <span>Размер бороды <strong id="val-beardSize">1.00</strong></span>
+                <input type="range" id="ctrl-beardSize" min="0.4" max="1.5" step="0.02" />
+              </label>
+            </div>
+
+            <div class="traits-checks">
+              <label><input type="checkbox" id="ctrl-noseRing" /> Кольцо в носу</label>
+              <label><input type="checkbox" id="ctrl-earring" /> Серьга в ухе</label>
+              <label><input type="checkbox" id="ctrl-drunkBlush" /> Хмельной румянец</label>
+              <label><input type="checkbox" id="ctrl-eyePatch" /> Повязка на глаз</label>
+            </div>
+
+            <h2>Токены палитры SVG</h2>
+            <div class="color-grid" id="color-grid"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- РАЗДЕЛ 2: КАТАЛОГ ВСЕХ SVG -->
+    <section id="asset-library" class="studio-section">
+      <div class="section-head">
+        <div>
+          <h2>Каталог всех SVG-файлов</h2>
+          <p class="section-sub">Все исходные векторные шаблоны, уборы, одежда, мебель, стены, полы, оружие и частицы. Нажми на карточку, чтобы изучить XML и якорь.</p>
+        </div>
+        <div class="library-controls">
+          <input type="search" id="asset-search" placeholder="Поиск по имени, файлу или описанию…" aria-label="Поиск SVG-ассетов" />
+          <label class="check-chip"><input type="checkbox" id="toggle-grid-origins" checked /> Якоря</label>
+        </div>
+      </div>
+
+      <div class="category-tabs" id="category-tabs" role="tablist" aria-label="Категории SVG"></div>
+      <div class="asset-grid" id="asset-grid"></div>
+    </section>
+  </main>
+
+  <!-- ИНСПЕКТОР АССЕТА -->
+  <div id="inspector-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="insp-title">
+    <div class="inspector-dialog">
+      <div class="inspector-head">
+        <div>
+          <div class="insp-cat" id="insp-cat">Категория</div>
+          <h3 id="insp-title">Название ассета</h3>
+        </div>
+        <button type="button" id="insp-close" class="btn-icon" aria-label="Закрыть инспектор">✕</button>
+      </div>
+
+      <div class="inspector-body">
+        <div class="inspector-preview-col">
+          <div class="inspector-stage bg-tavern" id="insp-stage"></div>
+          <div class="insp-meta" id="insp-meta"></div>
+          <div class="insp-actions">
+            <label class="check-chip"><input type="checkbox" id="insp-origin-toggle" checked /> Показать якорь</label>
+            <button type="button" id="insp-copy-xml" class="btn-secondary">Копировать XML</button>
+            <button type="button" id="insp-download" class="btn-primary">Скачать .svg</button>
+          </div>
+        </div>
+        <div class="inspector-code-col">
+          <div class="code-label">Исходный SVG-код (<span id="insp-file-path"></span>)</div>
+          <pre id="insp-xml" class="xml-code"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="studio-toast" class="studio-toast hidden"></div>
+
+  <script type="module" src="/src/studio/assetsMain.ts"></script>
+</body>
+</html>

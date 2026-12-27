@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 52" width="140" height="52" data-anchor="70,26">
+  <defs>
+    <radialGradient id="shadowGrad" cx="70" cy="70" r="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="rgba(10,4,1,0.62)"/>
+      <stop offset="0.6" stop-color="rgba(10,4,1,0.34)"/>
+      <stop offset="1" stop-color="rgba(10,4,1,0)"/>
+    </radialGradient>
+  </defs>
+  <g transform="scale(1 0.37)">
+    <circle cx="70" cy="70" r="66" fill="url(#shadowGrad)"/>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 134 164" width="134" height="164" data-anchor="67,82">
+  <defs>
+    <linearGradient id="paintBg1" x1="0" y1="20" x2="0" y2="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#31485c"/>
+      <stop offset="1" stop-color="#1e160e"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="126" height="156" rx="6" fill="#8e5d26" stroke="#24140e" stroke-width="5"/>
+  <rect x="14" y="14" width="106" height="136" rx="3" fill="#d8ab52"/>
+  <rect x="20" y="20" width="94" height="124" rx="2" fill="url(#paintBg1)" stroke="#2a1a0e" stroke-width="3"/>
+  <!-- Луна и парусник -->
+  <circle cx="88" cy="50" r="13" fill="#f5e6b8"/>
+  <rect x="20" y="114" width="94" height="28" fill="#172b3d"/>
+  <polygon points="64,50 64,108 34,108" fill="#e6d5ac"/>
+  <polygon points="68,58 68,108 94,108" fill="#e6d5ac"/>
+  <path d="M36,112 L92,112 L84,122 L44,122 Z" fill="#4f2c17" stroke="#1b110a" stroke-width="2"/>
+</svg>

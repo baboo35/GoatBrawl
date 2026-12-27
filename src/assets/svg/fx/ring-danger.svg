@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" data-anchor="128,128">
+  <defs>
+    <radialGradient id="ringDangerGrad" cx="128" cy="128" r="126" fx="128" fy="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="rgba(0,0,0,0)"/>
+      <stop offset="0.57" stop-color="rgba(0,0,0,0)"/>
+      <stop offset="0.72" stop-color="rgba(220,50,30,0.12)"/>
+      <stop offset="0.84" stop-color="rgba(255,80,50,0.95)"/>
+      <stop offset="1" stop-color="rgba(180,20,10,0)"/>
+    </radialGradient>
+  </defs>
+  <circle cx="128" cy="128" r="126" fill="url(#ringDangerGrad)"/>
+</svg>

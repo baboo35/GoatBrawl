@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 190" width="96" height="190" data-anchor="48,190">
+  <defs>
+    <pattern id="hazardStripes" width="28" height="26" patternUnits="userSpaceOnUse">
+      <rect width="28" height="26" fill="#e8dcc0"/>
+      <polygon points="0,0 14,0 0,26 -14,26" fill="#c93828"/>
+      <polygon points="28,0 42,0 28,26 14,26" fill="#c93828"/>
+    </pattern>
+  </defs>
+  <path d="M28,76 L14,184 L28,184 L44,76 Z" fill="#6d4123" stroke="#24140e" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M68,76 L82,184 L68,184 L52,76 Z" fill="#6d4123" stroke="#24140e" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="12" y="158" width="72" height="10" rx="3" fill="#5a331b" stroke="#24140e" stroke-width="4"/>
+  <rect x="2" y="80" width="92" height="26" rx="4" fill="url(#hazardStripes)" stroke="#24140e" stroke-width="4"/>
+  <rect x="2" y="118" width="92" height="26" rx="4" fill="url(#hazardStripes)" stroke="#24140e" stroke-width="4"/>
+</svg>

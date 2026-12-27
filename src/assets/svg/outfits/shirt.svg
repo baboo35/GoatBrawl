@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 132" width="140" height="132">
+  <path d="M40,28 Q70,16 100,28 C112,56 112,90 106,108 Q70,116 34,108 C28,88 28,56 40,28 Z"
+        fill="#2e7d76" stroke="#24140e" stroke-width="4.5" stroke-linejoin="round" data-fill="cloth" data-stroke="ink"/>
+  <path d="M30,76 Q70,88 110,76 L108,108 L32,108 Z" fill="#1d524d" data-fill="clothDark"/>
+  <path d="M58,26 L72,52 L84,26 Q70,20 58,26 Z"
+        fill="#f1dab6" stroke="#24140e" stroke-width="3.5" stroke-linejoin="round" data-fill="furLight" data-stroke="ink"/>
+  <g fill="#f0b84c" stroke="#24140e" stroke-width="2" data-fill="accent" data-stroke="ink">
+    <circle cx="72" cy="58" r="3.4"/>
+    <circle cx="72" cy="72" r="3.4"/>
+    <circle cx="72" cy="86" r="3.4"/>
+  </g>
+  <g id="belt-group" data-muscle-scale="x">
+    <rect x="31" y="98" width="78" height="15" rx="4" fill="#3a2317" stroke="#24140e" stroke-width="3.5" data-stroke="ink"/>
+    <rect x="60" y="96" width="20" height="19" rx="3" fill="#e7b44c" stroke="#24140e" stroke-width="3" data-stroke="ink"/>
+    <rect x="66" y="102" width="8" height="8" fill="#3a2317"/>
+  </g>
+</svg>

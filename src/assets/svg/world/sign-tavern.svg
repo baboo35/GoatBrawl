@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" width="640" height="230" data-anchor="320,0">
+  <defs>
+    <linearGradient id="signTitleGrad" x1="0" y1="90" x2="0" y2="156" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff0b0"/>
+      <stop offset="0.5" stop-color="#f0b84c"/>
+      <stop offset="1" stop-color="#c87c22"/>
+    </linearGradient>
+  </defs>
+  <!-- Цепи -->
+  <line x1="140" y1="0" x2="140" y2="38" stroke="#262220" stroke-width="7"/>
+  <line x1="500" y1="0" x2="500" y2="38" stroke="#262220" stroke-width="7"/>
+  <line x1="140" y1="0" x2="140" y2="38" stroke="#5f5850" stroke-width="2.5"/>
+  <line x1="500" y1="0" x2="500" y2="38" stroke="#5f5850" stroke-width="2.5"/>
+  <!-- Щит вывески -->
+  <rect x="30" y="34" width="580" height="176" rx="26" fill="#3a2012" stroke="#24140e" stroke-width="8"/>
+  <rect x="44" y="47" width="552" height="150" rx="18" fill="#5a331c" stroke="#d9a442" stroke-width="4"/>
+  <rect x="52" y="54" width="536" height="136" fill="none" stroke="#d9a442" stroke-width="3"/>
+  <!-- Рога-эмблемы -->
+  <path d="M76,136 A32,32 0 0 1 134,116" fill="none" stroke="#f0c15c" stroke-width="9" stroke-linecap="round"/>
+  <path d="M506,116 A32,32 0 0 1 564,136" fill="none" stroke="#f0c15c" stroke-width="9" stroke-linecap="round"/>
+  <!-- Надписи -->
+  <text x="320" y="78" text-anchor="middle" font-family="'Trebuchet MS', sans-serif" font-weight="900" font-size="20" fill="#f2c15c">ТАВЕРНА • ЭЛЬ • РОГА</text>
+  <text x="320" y="154" text-anchor="middle" font-family="'Cormorant Unicase', Georgia, serif" font-weight="900" font-size="76" fill="url(#signTitleGrad)" stroke="#1b0d05" stroke-width="8" paint-order="stroke">«КОЗЁЛ»</text>
+  <text x="320" y="182" text-anchor="middle" font-family="'Trebuchet MS', sans-serif" font-weight="700" font-size="15" fill="#e8cda0">С 1442 ГОДА • ЗАХОДИ, НЕ БОЙСЯ</text>
+</svg>

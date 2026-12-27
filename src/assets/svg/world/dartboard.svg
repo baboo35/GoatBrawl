@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" data-anchor="60,60">
+  <circle cx="60" cy="60" r="54" fill="#1c1c1c" stroke="#24140e" stroke-width="5"/>
+  <g fill="#e8dcc0">
+    <path d="M60,60 L112,60 A52,52 0 0,1 109.4,76.1 Z"/>
+    <path d="M60,60 L102.1,90.6 A52,52 0 0,1 90.6,102.1 Z"/>
+    <path d="M60,60 L76.1,109.4 A52,52 0 0,1 60,112 Z"/>
+    <path d="M60,60 L43.9,109.4 A52,52 0 0,1 29.4,102.1 Z"/>
+    <path d="M60,60 L17.9,90.6 A52,52 0 0,1 10.6,76.1 Z"/>
+    <path d="M60,60 L8,60 A52,52 0 0,1 10.6,43.9 Z"/>
+    <path d="M60,60 L17.9,29.4 A52,52 0 0,1 29.4,17.9 Z"/>
+    <path d="M60,60 L43.9,10.6 A52,52 0 0,1 60,8 Z"/>
+    <path d="M60,60 L76.1,10.6 A52,52 0 0,1 90.6,17.9 Z"/>
+    <path d="M60,60 L102.1,29.4 A52,52 0 0,1 109.4,43.9 Z"/>
+  </g>
+  <circle cx="60" cy="60" r="44" fill="none" stroke="#3c8c4a" stroke-width="5"/>
+  <circle cx="60" cy="60" r="34" fill="none" stroke="#3c8c4a" stroke-width="5"/>
+  <circle cx="60" cy="60" r="15" fill="#c93828"/>
+  <circle cx="60" cy="60" r="6" fill="#3e8e4e"/>
+  <circle cx="60" cy="60" r="54" fill="none" stroke="#24140e" stroke-width="5"/>
+</svg>

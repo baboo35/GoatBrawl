@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 640" width="300" height="640" data-anchor="150,0">
+  <defs>
+    <linearGradient id="moonBeamGrad" x1="0" y1="0" x2="0" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="rgba(150,200,255,0.24)"/>
+      <stop offset="1" stop-color="rgba(120,180,255,0)"/>
+    </linearGradient>
+  </defs>
+  <polygon points="40,0 220,0 300,640 0,640" fill="url(#moonBeamGrad)"/>
+</svg>

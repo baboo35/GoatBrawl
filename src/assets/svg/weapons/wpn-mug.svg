@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 86 92" width="86" height="92">
+  <!-- Ручка -->
+  <path d="M59,35 A17,17 0 0 1 59,69 L60,61 A9,9 0 0 0 60,43 Z"
+        fill="#9a622c" stroke="#24140e" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Кружка -->
+  <path d="M16,24 L64,24 L60,82 Q40,88 20,82 Z"
+        fill="#b97c3c" stroke="#24140e" stroke-width="4.5" stroke-linejoin="round"/>
+  <g stroke="#7a4b1f" stroke-width="3" stroke-linecap="round">
+    <line x1="28" y1="26" x2="28" y2="80"/>
+    <line x1="40" y1="26" x2="40" y2="80"/>
+    <line x1="52" y1="26" x2="52" y2="80"/>
+  </g>
+  <!-- Обручи -->
+  <rect x="17" y="34" width="46" height="8" fill="#d4a24a" stroke="#24140e" stroke-width="3"/>
+  <rect x="19" y="68" width="42" height="8" fill="#d4a24a" stroke="#24140e" stroke-width="3"/>
+  <!-- Эль и пена -->
+  <ellipse cx="40" cy="25" rx="23" ry="6" fill="#e8922a"/>
+  <path d="M14,26 C8,14 22,6 30,10 C38,0 54,4 56,12 C70,10 72,26 60,28 L58,38 Q50,40 50,28 L22,30 Q16,34 14,26 Z"
+        fill="#fff8ea" stroke="#24140e" stroke-width="3.5" stroke-linejoin="round"/>
+</svg>

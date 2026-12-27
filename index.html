@@ -4,20 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1b0f0a" />
-  <meta name="description" content="GoatBrawl — 2.5D beat 'em up про драку козлов в таверне «Козёл». Phaser 4.3.0, полностью процедурная графика и звук." />
+  <meta name="description" content="GoatBrawl — 2.5D beat 'em up про драку козлов в таверне «Козёл». Phaser 4.3.0, модульная SVG-графика и звук на Tone.js." />
+  <meta property="og:title" content="GoatBrawl — Драка в «Козле»" />
+  <meta property="og:description" content="GoatBrawl — 2.5D beat 'em up про драку козлов в таверне «Козёл». Phaser 4.3.0, модульная SVG-графика и звук на Tone.js." />
   <title>GoatBrawl — Драка в «Козле»</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2324140e'/%3E%3Cpath d='M18 26C8 16 10 6 20 4c-3 7 0 12 8 15M46 26c10-10 8-20-2-22 3 7 0 12-8 15' stroke='%23f0b84c' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3Cpath d='M20 20h24l-3 28H23z' fill='%23efe0c2'/%3E%3Cpath d='M44 26h6a6 6 0 010 12h-6' stroke='%23efe0c2' stroke-width='5' fill='none'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Unicase:wght@700;900&family=Russo+One&display=swap" rel="stylesheet" />
-  <script type="importmap">
-    {
-      "imports": {
-        "phaser": "https://cdn.jsdelivr.net/npm/phaser@4.3.0/dist/phaser.esm.min.js"
-      }
-    }
-  </script>
-  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div id="game-root">
@@ -29,7 +23,7 @@
       <div id="boot-loader">
         <div class="loader-horns">🐐</div>
         <div>Таверна «Козёл» открывается…</div>
-        <small>Генерируем козлов, рога и бочки из кода</small>
+        <small>Собираем SVG-ассеты, козлов и сцену</small>
       </div>
 
       <!-- ИГРОВОЙ HUD -->
@@ -151,7 +145,7 @@
 
         <div class="title-footer">
           <span id="title-best">Рекорд таверны: 0</span>
-          <span>Phaser 4.3.0 · графика и звук генерируются кодом</span>
+          <a class="studio-link" href="/assets.html">Студия SVG-ассетов →</a>
         </div>
       </div>
     </section>
@@ -228,6 +222,6 @@
     </section>
   </div>
 
-  <script type="module" src="./js/main.js"></script>
+  <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

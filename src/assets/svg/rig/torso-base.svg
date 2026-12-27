@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 132" width="140" height="132" data-anchor="70,112">
+  <g id="torso-muscle-group" data-pivot="70,72">
+    <!-- Основное тело / грудь -->
+    <path d="M39,28 C24,54 25,92 37,114 Q70,124 103,114 C115,92 114,52 101,28 Q70,18 39,28 Z"
+          fill="#e8d3a7" stroke="#24140e" stroke-width="5" stroke-linejoin="round" data-fill="fur" data-stroke="ink"/>
+    <!-- Светлое брюхо -->
+    <ellipse cx="70" cy="78" rx="28" ry="34" fill="#f8ecd0" opacity="0.65" data-fill="furLight"/>
+    <!-- Фактура шерсти -->
+    <g stroke="#b99868" stroke-width="1.6" stroke-linecap="round" fill="none" opacity="0.45" data-stroke="furDark">
+      <path d="M50,42 Q47,47 45,52"/><path d="M62,38 Q59,43 57,48"/><path d="M76,40 Q73,45 71,50"/>
+      <path d="M88,46 Q85,51 83,56"/><path d="M46,62 Q43,67 41,72"/><path d="M60,58 Q57,63 55,68"/>
+      <path d="M78,60 Q75,65 73,70"/><path d="M92,64 Q89,69 87,74"/><path d="M52,82 Q49,87 47,92"/>
+      <path d="M68,78 Q65,83 63,88"/><path d="M84,82 Q81,87 79,92"/><path d="M58,98 Q55,103 53,108"/>
+      <path d="M76,98 Q73,103 71,108"/>
+    </g>
+  </g>
+
+  <g id="slot-outfit"/>
+
+  <!-- Блик по левому плечу -->
+  <path d="M40,36 Q34,64 36,88" fill="none" stroke="rgba(255,240,205,0.35)" stroke-width="4" stroke-linecap="round"/>
+</svg>

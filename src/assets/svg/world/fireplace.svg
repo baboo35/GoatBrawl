@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 340" width="360" height="340" data-anchor="180,340">
+  <defs>
+    <clipPath id="hearthWallClip">
+      <path d="M10,330 L10,150 A170,170 0 0,1 350,150 L350,330 Z"/>
+    </clipPath>
+  </defs>
+  <!-- Каменная арка -->
+  <path d="M10,330 L10,150 A170,170 0 0,1 350,150 L350,330 Z" fill="#6a4434" stroke="#24140e" stroke-width="6" stroke-linejoin="round"/>
+  <!-- Швы каменной кладки -->
+  <g clip-path="url(#hearthWallClip)" stroke="#2d1b12" stroke-width="3" fill="none">
+    <path d="M10,20 H350 M10,48 H350 M10,76 H350 M10,104 H350 M10,132 H350 M10,160 H350 M10,188 H350 M10,216 H350 M10,244 H350 M10,272 H350 M10,300 H350"/>
+    <path d="M10,20 V48 M62,20 V48 M114,20 V48 M166,20 V48 M218,20 V48 M270,20 V48 M322,20 V48"/>
+    <path d="M30,48 V76 M82,48 V76 M134,48 V76 M186,48 V76 M238,48 V76 M290,48 V76"/>
+    <path d="M10,76 V104 M62,76 V104 M114,76 V104 M166,76 V104 M218,76 V104 M270,76 V104 M322,76 V104"/>
+    <path d="M30,104 V132 M82,104 V132 M134,104 V132 M186,104 V132 M238,104 V132 M290,104 V132"/>
+    <path d="M10,132 V160 M62,132 V160 M298,132 V160 M322,132 V160"/>
+    <path d="M30,160 V188 M300,160 V188 M330,160 V188"/>
+    <path d="M10,188 V216 M318,188 V216"/>
+    <path d="M30,216 V244 M310,216 V244"/>
+    <path d="M10,244 V272 M318,244 V272"/>
+    <path d="M30,272 V300 M310,272 V300"/>
+    <path d="M10,300 V328 M318,300 V328"/>
+  </g>
+  <!-- Топочный проём -->
+  <path d="M62,328 L62,166 A118,118 0 0,1 298,166 L298,328 Z" fill="#160b06" stroke="#24140e" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Дрова -->
+  <rect x="92" y="270" width="170" height="28" rx="10" fill="#3d2212" stroke="#120905" stroke-width="4"/>
+  <rect x="112" y="250" width="150" height="26" rx="10" fill="#5a341c" stroke="#120905" stroke-width="4"/>
+  <!-- Решётка -->
+  <g stroke="#1b1a19" stroke-width="6" stroke-linecap="round">
+    <line x1="90" y1="262" x2="90" y2="302"/>
+    <line x1="114" y1="262" x2="114" y2="302"/>
+    <line x1="138" y1="262" x2="138" y2="302"/>
+    <line x1="162" y1="262" x2="162" y2="302"/>
+    <line x1="186" y1="262" x2="186" y2="302"/>
+    <line x1="210" y1="262" x2="210" y2="302"/>
+    <line x1="234" y1="262" x2="234" y2="302"/>
+    <line x1="258" y1="262" x2="258" y2="302"/>
+  </g>
+  <!-- Каминная полка -->
+  <rect x="0" y="0" width="360" height="26" rx="5" fill="#7a503a" stroke="#24140e" stroke-width="5"/>
+</svg>

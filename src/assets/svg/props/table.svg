@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 132" width="196" height="132" data-anchor="98,125">
+  <!-- Задние ножки и перекладина -->
+  <rect x="28" y="54" width="14" height="74" rx="3" fill="#4b2b17" stroke="#24140e" stroke-width="4"/>
+  <rect x="154" y="54" width="14" height="74" rx="3" fill="#4b2b17" stroke="#24140e" stroke-width="4"/>
+  <rect x="32" y="94" width="132" height="10" rx="3" fill="#5c341c" stroke="#24140e" stroke-width="3"/>
+  <!-- Передние ножки -->
+  <rect x="20" y="58" width="18" height="72" rx="4" fill="#6a3e21" stroke="#24140e" stroke-width="4.5"/>
+  <rect x="158" y="58" width="18" height="72" rx="4" fill="#6a3e21" stroke="#24140e" stroke-width="4.5"/>
+  <!-- Столешница 2.5D -->
+  <path d="M24,22 L172,22 L192,56 L4,56 Z" fill="#8c552d" stroke="#24140e" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M4,56 L192,56 L190,66 L6,66 Z" fill="#6e3f20" stroke="#24140e" stroke-width="4" stroke-linejoin="round"/>
+  <g fill="none" stroke-linecap="round" opacity="0.28">
+    <path d="M26,32 Q98,28 168,33" stroke="#4b2813" stroke-width="1.8"/>
+    <path d="M18,41 Q94,44 176,40" stroke="#c08448" stroke-width="1.5"/>
+    <path d="M14,49 Q98,46 184,50" stroke="#4b2813" stroke-width="1.6"/>
+  </g>
+  <!-- Тарелки, кружка, бутылка -->
+  <ellipse cx="64" cy="38" rx="22" ry="7" fill="#e8dcc2" stroke="#24140e" stroke-width="2.5"/>
+  <ellipse cx="136" cy="34" rx="18" ry="6" fill="#e8dcc2" stroke="#24140e" stroke-width="2.5"/>
+  <rect x="92" y="14" width="20" height="22" rx="3" fill="#b97c3c" stroke="#24140e" stroke-width="3"/>
+  <path d="M91,14 A11,11 0 0 1 113,14 Z" fill="#fff5df" stroke="#24140e" stroke-width="2"/>
+  <path d="M150,20 L158,20 L162,38 L146,38 Z" fill="#2f6d43" stroke="#24140e" stroke-width="3" stroke-linejoin="round"/>
+</svg>

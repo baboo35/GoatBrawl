@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 132" width="140" height="132">
+  <path d="M38,28 Q70,18 102,28 L110,112 L30,112 Z"
+        fill="#f2ede2" stroke="#24140e" stroke-width="4.5" stroke-linejoin="round" data-stroke="ink"/>
+  <g stroke="#c7beab" stroke-width="2.5" stroke-linecap="round">
+    <line x1="52" y1="44" x2="88" y2="44"/>
+    <line x1="52" y1="56" x2="88" y2="56"/>
+    <line x1="52" y1="68" x2="88" y2="68"/>
+    <line x1="52" y1="80" x2="88" y2="80"/>
+    <line x1="52" y1="92" x2="88" y2="92"/>
+  </g>
+  <g fill="#5a4d3d">
+    <circle cx="64" cy="42" r="2.5"/><circle cx="80" cy="42" r="2.5"/>
+    <circle cx="64" cy="56" r="2.5"/><circle cx="80" cy="56" r="2.5"/>
+    <circle cx="64" cy="70" r="2.5"/><circle cx="80" cy="70" r="2.5"/>
+    <circle cx="64" cy="84" r="2.5"/><circle cx="80" cy="84" r="2.5"/>
+  </g>
+  <path d="M52,24 L88,24 L70,46 Z" fill="#b93428" stroke="#24140e" stroke-width="3.5" stroke-linejoin="round" data-stroke="ink"/>
+  <rect x="52" y="78" width="36" height="24" rx="4" fill="#dfd6c3" stroke="#24140e" stroke-width="2.5" data-stroke="ink"/>
+</svg>

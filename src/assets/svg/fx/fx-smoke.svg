@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56" width="56" height="56" data-anchor="28,28">
+  <defs>
+    <radialGradient id="fxSmokeGrad" cx="28" cy="28" r="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="rgba(235,220,195,0.85)"/>
+      <stop offset="0.6" stop-color="rgba(160,135,110,0.5)"/>
+      <stop offset="1" stop-color="rgba(100,80,60,0)"/>
+    </radialGradient>
+  </defs>
+  <circle cx="28" cy="28" r="27" fill="url(#fxSmokeGrad)"/>
+</svg>

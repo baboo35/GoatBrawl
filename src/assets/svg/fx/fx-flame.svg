@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 48" width="36" height="48" data-anchor="18,24">
+  <defs>
+    <linearGradient id="fxFlameGrad" x1="0" y1="0" x2="0" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff59c"/>
+      <stop offset="0.5" stop-color="#ff9f2e"/>
+      <stop offset="1" stop-color="#d92f16"/>
+    </linearGradient>
+  </defs>
+  <path d="M18,2 Q36,26 28,42 Q18,48 8,42 Q0,26 18,2 Z" fill="url(#fxFlameGrad)"/>
+</svg>

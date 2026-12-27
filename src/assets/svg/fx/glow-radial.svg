@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" data-anchor="128,128">
+  <defs>
+    <radialGradient id="glowRad" cx="128" cy="128" r="126" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="rgba(255,205,110,0.75)"/>
+      <stop offset="0.4" stop-color="rgba(255,155,55,0.28)"/>
+      <stop offset="1" stop-color="rgba(255,120,30,0)"/>
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" fill="url(#glowRad)"/>
+</svg>

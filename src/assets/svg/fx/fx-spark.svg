@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 18" width="56" height="18" data-anchor="28,9">
+  <defs>
+    <linearGradient id="fxSparkGrad" x1="0" y1="0" x2="56" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="rgba(255,200,80,0)"/>
+      <stop offset="0.7" stop-color="rgba(255,230,140,0.95)"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+  </defs>
+  <polygon points="0,9 46,1 56,9 46,17" fill="url(#fxSparkGrad)"/>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 76" width="256" height="76" data-anchor="0,38">
+  <defs>
+    <linearGradient id="warnLaneGrad" x1="0" y1="0" x2="256" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="rgba(220,40,25,0.06)"/>
+      <stop offset="0.3" stop-color="rgba(220,40,25,0.38)"/>
+      <stop offset="1" stop-color="rgba(255,70,40,0.5)"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="6" width="256" height="64" fill="url(#warnLaneGrad)"/>
+  <line x1="0" y1="6" x2="256" y2="6" stroke="rgba(255,120,80,0.85)" stroke-width="3"/>
+  <line x1="0" y1="70" x2="256" y2="70" stroke="rgba(255,120,80,0.85)" stroke-width="3"/>
+  <g stroke="rgba(255,215,150,0.75)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <polyline points="36,22 50,38 36,54"/>
+    <polyline points="84,22 98,38 84,54"/>
+    <polyline points="132,22 146,38 132,54"/>
+    <polyline points="180,22 194,38 180,54"/>
+    <polyline points="228,22 242,38 228,54"/>
+  </g>
+</svg>

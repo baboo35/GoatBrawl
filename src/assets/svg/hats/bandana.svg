@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 184" width="200" height="184">
+  <path d="M52,72 Q86,52 124,68 L124,57 Q86,38 48,58 Z"
+        fill="#c93828" stroke="#24140e" stroke-width="4" stroke-linejoin="round" data-fill="hatColor" data-stroke="ink"/>
+  <path d="M52,62 L28,50 L34,70 L24,82 L52,74 Z"
+        fill="#c93828" stroke="#24140e" stroke-width="3.5" stroke-linejoin="round" data-fill="hatColor" data-stroke="ink"/>
+  <circle cx="50" cy="64" r="6" fill="#f0b84c" stroke="#24140e" stroke-width="3" data-fill="accent" data-stroke="ink"/>
+</svg>

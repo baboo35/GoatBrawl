@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 76" width="100" height="76" data-anchor="50,38">
+  <defs>
+    <linearGradient id="chevronGrad" x1="0" y1="0" x2="100" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e8922a"/>
+      <stop offset="1" stop-color="#ffe17a"/>
+    </linearGradient>
+  </defs>
+  <polygon points="8,18 46,18 88,38 46,58 8,58 50,38" fill="url(#chevronGrad)" stroke="#24140e" stroke-width="6" stroke-linejoin="round"/>
+</svg>

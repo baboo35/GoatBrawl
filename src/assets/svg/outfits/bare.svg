@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 132" width="140" height="132">
+  <!-- Кожаный ремень-слинг через плечо -->
+  <path d="M42,26 L58,22 L96,108 L80,112 Z" fill="#4a2c1a" stroke="#24140e" stroke-width="4" stroke-linejoin="round" data-stroke="ink"/>
+  <g fill="#d6a34b">
+    <circle cx="50" cy="34" r="3.2"/>
+    <circle cx="58.5" cy="50" r="3.2"/>
+    <circle cx="67" cy="66" r="3.2"/>
+    <circle cx="75.5" cy="82" r="3.2"/>
+    <circle cx="84" cy="98" r="3.2"/>
+  </g>
+  <g id="belt-group" data-muscle-scale="x">
+    <rect x="31" y="100" width="78" height="15" rx="4" fill="#3a2317" stroke="#24140e" stroke-width="3.5" data-stroke="ink"/>
+    <rect x="60" y="98" width="20" height="19" rx="3" fill="#e7b44c" stroke="#24140e" stroke-width="3" data-stroke="ink"/>
+    <rect x="66" y="104" width="8" height="8" fill="#3a2317"/>
+  </g>
+</svg>
